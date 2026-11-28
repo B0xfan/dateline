@@ -24,6 +24,12 @@ func menuWords(_ show: Int, now: Date, today: [Item]) -> String? {
     }
 }
 
+// The events the menu lists for a day: any that touch it (a trip shows on each of its days), first to last.
+func menuEvents(_ items: [Item], day: Date, keep: (Item) -> Bool) -> [Item] {
+    let next = cal.date(byAdding: .day, value: 1, to: day) ?? day
+    return items.filter { $0.start < next && ($0.start >= day || $0.end > day) && keep($0) }.sorted { $0.start < $1.start }
+}
+
 // The tasks the menu lists for a day: today also lists overdue ones, another day only those due that day.
 // A4 tasks that show on the calendar as events stay out (except overdue ones, on today).
 func menuTasks(_ todos: [ToDo], day: Date, now: Date, onCalendar: (ToDo) -> Bool) -> [ToDo] {
@@ -90,7 +96,7 @@ final class MenuBar: NSObject {
     @objc private func click() {
         guard let app, let b = item?.button else { return }
         if pop.isShown { pop.performClose(nil); return }
-        pop.contentViewController = NSHostingController(rootView: MenuDrop(app: app, store: app.store, now: Date(), items: today(app, Date())) { [weak self] in self?.pop.performClose(nil) })
+        pop.contentViewController = NSHostingController(rootView: MenuDrop(app: app, store: app.store, now: Date()) { [weak self] in self?.pop.performClose(nil) })
         pop.show(relativeTo: b.bounds, of: b, preferredEdge: .minY)
         pop.contentViewController?.view.window?.makeKey()
     }
@@ -100,26 +106,35 @@ final class MenuBar: NSObject {
 struct MenuDrop: View {
     @ObservedObject var app: AppState
     @ObservedObject var store: Store
-    let now: Date, items: [Item]  // today's events
+    let now: Date
     let close: () -> Void
     @State private var day: Date  // the day the list shows; each opening starts on today
     @State private var month: Date  // first day of the small month on show
+    @State private var events: [Item]  // the day's events, read when the day or the calendars change, never while drawing
 
-    init(app: AppState, store: Store, now: Date, items: [Item], start: Date? = nil, close: @escaping () -> Void) {
-        self.app = app; self.store = store; self.now = now; self.items = items; self.close = close
-        _day = State(initialValue: cal.startOfDay(for: start ?? now))  // start: another day, for the pictures
-        _month = State(initialValue: cal.dateInterval(of: .month, for: now)?.start ?? now)
+    init(app: AppState, store: Store, now: Date, start: Date? = nil, close: @escaping () -> Void) {
+        self.app = app; self.store = store; self.now = now; self.close = close
+        let d = cal.startOfDay(for: start ?? now)  // start: another day, for the pictures
+        _day = State(initialValue: d)
+        _month = State(initialValue: Self.monthOf(d))
+        _events = State(initialValue: Self.read(store, d))
+    }
+
+    static func monthOf(_ d: Date) -> Date { cal.dateInterval(of: .month, for: d)?.start ?? d }
+    // Every day the same rule: no hidden calendars, no sunrise or moon lines, no time blocks.
+    static func read(_ store: Store, _ day: Date) -> [Item] {
+        menuEvents(store.between(day, cal.date(byAdding: .day, value: 1, to: day) ?? day), day: day) {
+            !store.hidden.contains($0.calendarID) && store.sub($0.calendarID)?.kind == nil && !isBlocks($0.calendarID)
+        }
     }
 
     var body: some View {
         let isToday = cal.isDate(day, inSameDayAs: now)
-        let events = isToday ? items : store.between(day, cal.date(byAdding: .day, value: 1, to: day) ?? day)
-            .filter { !store.hidden.contains($0.calendarID) && cal.isDate($0.start, inSameDayAs: day) }
         let tasks = menuTasks(app.calendarTodos, day: day, now: now) { app.store.a4OnCalendar($0) }
         VStack(alignment: .leading, spacing: 0) {
             MonthGrid(month: $month, selected: day, today: now, cell: 26) { d in
                 day = cal.startOfDay(for: d)
-                if !cal.isDate(d, equalTo: month, toGranularity: .month) { month = cal.dateInterval(of: .month, for: d)?.start ?? d }
+                if !cal.isDate(d, equalTo: month, toGranularity: .month) { month = Self.monthOf(d) }
             }
             .padding(.horizontal, 4)
             Palette.line.frame(height: 1).padding(.horizontal, 4).padding(.vertical, 4)
@@ -127,7 +142,7 @@ struct MenuDrop: View {
                 Text((isToday ? "Today · " : "") + dateText(day, "EEE MMM d")).fontWeight(.semibold)
                 Spacer()
                 if isToday { Text("Week \(weekNumber(now))").foregroundStyle(Palette.text3) } else {
-                    Button("Back to today") { day = cal.startOfDay(for: now); month = cal.dateInterval(of: .month, for: now)?.start ?? now }
+                    Button("Back to today") { day = cal.startOfDay(for: now); month = Self.monthOf(now) }
                         .buttonStyle(.plain).font(.ui(12)).foregroundStyle(Palette.accent)
                 }
             }
@@ -147,6 +162,8 @@ struct MenuDrop: View {
         }
         .font(.ui(13)).foregroundStyle(Palette.text)
         .padding(8).frame(width: 300)
+        .onChange(of: day) { events = Self.read(store, day) }
+        .onChange(of: store.revision) { events = Self.read(store, day) }
     }
 
     func row<S: View>(_ mark: S, _ title: String, _ when: String, _ act: @escaping () -> Void) -> some View {

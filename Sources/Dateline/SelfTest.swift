@@ -302,6 +302,9 @@ func selftest() -> Int32 {
     expect(menuTasks(menuList, day: now, now: now) { _ in false }.map(\.id) == ["l"], "menu: today lists the overdue task, not tomorrow's")
     expect(menuTasks(menuList, day: at(10, 27, 0), now: now) { _ in false }.map(\.id) == ["t"], "menu: a picked day lists only its own tasks, not done ones")
     expect(menuTasks(menuList, day: at(10, 27, 0), now: now) { _ in true }.isEmpty, "menu: a task already on the calendar stays out of another day")
+    let trip = ev("work", at(10, 26, 0), at(10, 29, 0)), dinner = ev("work", at(10, 27, 19), at(10, 27, 21)), lateNight = ev("work", at(10, 26, 23), at(10, 27, 1))
+    expect(menuEvents([dinner, trip, lateNight], day: at(10, 27, 0)) { _ in true }.map(\.start) == [at(10, 26, 0), at(10, 26, 23), at(10, 27, 19)], "menu: a picked day shows a trip and last night's event running into it")
+    expect(menuEvents([trip, dinner], day: at(10, 29, 0)) { _ in true }.isEmpty, "menu: a trip ending at midnight stays off the next day")
     // Phase 7: subscribed calendars
     weatherSelftest(expect)
     a4Selftest(expect)

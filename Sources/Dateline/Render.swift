@@ -193,8 +193,8 @@ private final class ShotWindow: NSWindow {
             if let first = soon.first {
                 ok = save(FullAlertView(items: [first], store: a.store, now: first.start, next: soon.dropFirst().first, close: {}, snooze: {}, open: { _ in }).frame(width: 1380, height: 800), dark: dark, to: "\(dir)/full-alert-\(tag).png") && ok
             }
-            ok = save(MenuDrop(app: a, store: a.store, now: today, items: soon, close: {}).background(Palette.pop).frame(width: 1380, height: 800).background(Palette.side), dark: dark, to: "\(dir)/menu-drop-\(tag).png") && ok
-            ok = save(MenuDrop(app: a, store: a.store, now: today, items: soon, start: cal.date(byAdding: .day, value: 1, to: today), close: {}).background(Palette.pop).frame(width: 1380, height: 800).background(Palette.side), dark: dark, to: "\(dir)/menu-drop-day-\(tag).png") && ok
+            ok = save(MenuDrop(app: a, store: a.store, now: today, close: {}).background(Palette.pop).frame(width: 1380, height: 800).background(Palette.side), dark: dark, to: "\(dir)/menu-drop-\(tag).png") && ok
+            ok = save(MenuDrop(app: a, store: a.store, now: today, start: cal.date(byAdding: .day, value: 1, to: today), close: {}).background(Palette.pop).frame(width: 1380, height: 800).background(Palette.side), dark: dark, to: "\(dir)/menu-drop-day-\(tag).png") && ok
             // Phase 7 (approved mockup): the Subscribe window's two tabs, drawn on their own like the set editor.
             let addr = "https://calendar.example-school.cr/grade5/schedule.ics"
             ok = save(SubscribeSheet(app: a, store: a.store, address: addr, name: "Grade 5 schedule", found: (sampleICS, parseICS(sampleICS)), checked: addr).frame(width: 1380, height: 800).background(Palette.side), dark: dark, to: "\(dir)/subscribe-\(tag).png") && ok
