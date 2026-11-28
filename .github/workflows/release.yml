@@ -18,8 +18,8 @@ permissions:
   contents: write      # create and edit GitHub releases
 jobs:
   release:
-    # macOS 26: on macOS 15 the icon tool crashes making the Mac icon.
-    runs-on: macos-26
+    # Xcode 27, as on John's Mac: Xcode 26's SwiftPM writes no constant values, so the widgets' App Intents metadata cannot be made there.
+    runs-on: xcode-27
     timeout-minutes: 120  # build, then up to 30 minutes for each of Apple's two checks, with room to finish publishing
     env:
       GH_TOKEN: ${{ github.token }}
@@ -27,8 +27,8 @@ jobs:
       NOTES: ${{ inputs.notes }}
     steps:
       - uses: actions/checkout@v4
-      - name: Use Xcode 26
-        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)" && xcodebuild -version
+      - name: Xcode version
+        run: xcodebuild -version
       - name: Keys
         if: inputs.mode != 'promote'
         env:
