@@ -1,7 +1,9 @@
 #!/bin/zsh
-# Niced, one-job local build of the app. Does not install or launch anything.
+# Niced, one-job build of the app (full speed in the cloud). Does not install or launch anything.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-taskpolicy -b nice -n 19 swift build -c release -j 1
-taskpolicy -b nice -n 19 .build/release/Dateline --selftest
-taskpolicy -b nice -n 19 scripts/make-app.sh
+# In the cloud (CI) nothing else runs, so full speed there.
+N=(taskpolicy -b nice -n 19); J=1; [ -z "${CI:-}" ] || { N=(); J=3; }
+$N swift build -c release -j $J
+$N .build/release/Dateline --selftest
+$N scripts/make-app.sh

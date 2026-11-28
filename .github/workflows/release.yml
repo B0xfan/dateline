@@ -20,7 +20,7 @@ jobs:
   release:
     # macOS 26: on macOS 15 the icon tool crashes making the Mac icon.
     runs-on: macos-26
-    timeout-minutes: 90   # build, then up to 30 minutes for each of Apple's two checks
+    timeout-minutes: 120  # build, then up to 30 minutes for each of Apple's two checks, with room to finish publishing
     env:
       GH_TOKEN: ${{ github.token }}
       MODE: ${{ inputs.mode }}
@@ -54,7 +54,7 @@ jobs:
           security import "$RUNNER_TEMP/g2.cer" -k "$KC"
           security set-key-partition-list -S apple-tool:,apple: -s -k "$KP" "$KC" >/dev/null
           security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
-          security find-identity -v -p codesigning "$KC" | grep -q "Developer ID Application: John Hesch (LJZ32VB25F)"
+          IDS=$(security find-identity -v -p codesigning "$KC"); grep -q "Developer ID Application: John Hesch (LJZ32VB25F)" <<<"$IDS"
       - name: Release
         env:
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}

@@ -59,7 +59,7 @@ OUT=build/release; APP="$OUT/Dateline.app"
 rm -rf "$OUT"; mkdir -p "$OUT"
 ditto build/Dateline.app "$APP"
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VER" -c "Set :CFBundleVersion $N" "$APP/Contents/Info.plist"
-# Developer ID signing and Apple's check (notarizing) through Xcode: the Developer ID certificate is held by Apple, so nothing goes in the keychain.
+# Developer ID signing and Apple's check (notarizing) through Xcode: Xcode re-signs with the Developer ID certificate Apple holds for the team.
 # First sign locally with hardened runtime and Dateline's permissions (Xcode keeps both when it re-signs), then let Xcode re-sign with Developer ID, embed the
 # all-Macs profile (needed for the Focus permission) and send it to Apple; the checked, stapled app comes back into $APP.
 ID="${SIGN_ID:-AB33048703517BE9CB52B2E3781C8B1B00C8A64D}"   # the cloud passes the Developer ID identity; Xcode re-signs either way
@@ -158,7 +158,7 @@ if [ -z "$PUBLISH" ]; then echo "Dry run: nothing published. Files are in $OUT/.
 DRAFTED=""; trap 'rm -rf "$V"; [ -z "$DRAFTED" ] || gh release delete "$TAG" --repo "$REPO" --yes --cleanup-tag >/dev/null 2>&1 || true' EXIT
 DRAFTED=1
 cp "$ZIP" "$OUT/Dateline.zip"   # same file under a name that never changes: releases/latest/download/Dateline.zip is the link the website gives buyers; Payhip links Dateline.dmg
-gh release create "$TAG" "$ZIP" "$OUT/Dateline.zip" "$DMG" "$OUT/appcast.xml" --repo "$REPO" --draft --title "Dateline $VER" --notes "$NOTES"
+gh release create "$TAG" "$ZIP" "$OUT/Dateline.zip" "$DMG" "$OUT/appcast.xml" --repo "$REPO" --draft --target "$(git rev-parse HEAD)" --title "Dateline $VER" --notes "$NOTES"
 if [ -n "$BETA" ]; then
   # Test version: a prerelease (buyers' download links and releases/latest stay on the stable one), and its item joins the stable
   # appcast marked channel beta, which only copies with BetaUpdates on accept. Older copies (before 0.1.59) ignore channel items too.
