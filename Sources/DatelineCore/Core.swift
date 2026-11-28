@@ -259,9 +259,11 @@ public func timeText(_ d: Date, short: Bool = false) -> String {
 }
 
 // One formatter per format, reused: the views ask for dates many times per redraw.
-@MainActor private var formatters: [String: DateFormatter] = [:]
+// A lock, not the main thread: the widgets call this from WidgetKit's own threads (main-thread-only crashed the gallery preview, 1.12).
+nonisolated(unsafe) private var formatters: [String: DateFormatter] = [:]
+private let formattersLock = NSLock()
 public func dateText(_ d: Date, _ format: String, in tz: TimeZone = cal.timeZone) -> String {
-    MainActor.assumeIsolated {
+    formattersLock.withLock {
         let f = formatters[format] ?? { let f = DateFormatter(); f.locale = Locale(identifier: "en_US"); f.dateFormat = format; formatters[format] = f; return f }()
         f.timeZone = tz
         return f.string(from: d)

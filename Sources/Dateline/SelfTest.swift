@@ -404,6 +404,13 @@ func selftest() -> Int32 {
     expect(fm.subject == "Fwd: Dinner at Lola's" && fm.fromName == "John Hesch" && fm.body.contains("7:00 PM, Playa") && !fm.body.contains("<p>"), "forward: a picked-up email reads as an email file (\(fm.subject) / \(fm.body.prefix(60)))")
     emailSelftest(expect) { y, m, d, h, mi in cal.date(from: DateComponents(year: y, month: m, day: d, hour: h, minute: mi))! }
     accountsSelftest(expect) { y, m, d, h, mi in cal.date(from: DateComponents(year: y, month: m, day: d, hour: h, minute: mi))! }
+    // WidgetKit asks for the gallery preview off the main thread; dateText there trapped in 1.12 (blank gallery), so it must work from any thread.
+    do {
+        let done = DispatchSemaphore(value: 0)
+        nonisolated(unsafe) var key = ""
+        DispatchQueue.global().async { key = wxDayKey(now); done.signal() }
+        expect(done.wait(timeout: .now() + 5) == .success && key == "2026-10-26", "dates format off the main thread (widget gallery)")
+    }
     // Widget ticks (WidgetLogic.swift): one file per tick, one save per pass, done or unknown tasks dropped; a scratch folder, never the real group.
     do {
         let keep = WidgetShare.folder
