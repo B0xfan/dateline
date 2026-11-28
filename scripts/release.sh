@@ -186,7 +186,7 @@ fi
 DRAFTED=""   # published: a failed check below must not delete a live release
 for i in 1 2 3 4 5 6; do
   A=$(curl -fsSL "https://github.com/$REPO/releases/latest/download/appcast.xml") || A=""
-  grep -q "<sparkle:version>$N<" <<<"$A" && { [ -n "$BETA" ] && echo "Published test version $TAG: only John's Mac is offered it. Check it there, then: scripts/release.sh --promote $TAG" || echo "Published $TAG: the update list now offers it."; exit 0; }
+  grep -q "<sparkle:version>$N<" <<<"$A" && { [ -n "$BETA" ] && echo "Published test version $TAG: only John's Mac is offered it. Check it there, then: scripts/cloud-release.sh --promote $TAG" || echo "Published $TAG: the update list now offers it."; exit 0; }
   sleep 5
 done
 echo "Published, but the update list URL does not show it yet: check it"; exit 1
