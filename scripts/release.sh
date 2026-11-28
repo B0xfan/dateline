@@ -5,7 +5,7 @@
 #   scripts/release.sh "..." --publish    the same, then publishes the GitHub release (zip + appcast.xml) to EVERYONE
 #   scripts/release.sh "..." --beta       publishes a test version only copies with BetaUpdates on get (John's Mac): new features go here first
 #   scripts/release.sh --promote v0.1.N   gives that test version to everyone, once it has been checked on John's Mac
-# Runs on John's Mac: the signing identity lives only here. Builds locally, niced (scripts/local-build.sh).
+# Runs in the cloud: start it with scripts/cloud-release.sh (workflow release.yml), which puts the keys from the repo's secrets where this script looks.
 # Needs: gh logged in, the update key file (Application Support/Dateline/update-signing.key, backup in Bitwarden: "Dateline update signing key").
 # Other people's copies reach the update list only while the repo is public.
 set -euo pipefail
@@ -62,8 +62,8 @@ ditto build/Dateline.app "$APP"
 # Developer ID signing and Apple's check (notarizing) through Xcode: the Developer ID certificate is held by Apple, so nothing goes in the keychain.
 # First sign locally with hardened runtime and Dateline's permissions (Xcode keeps both when it re-signs), then let Xcode re-sign with Developer ID, embed the
 # all-Macs profile (needed for the Focus permission) and send it to Apple; the checked, stapled app comes back into $APP.
-ID=AB33048703517BE9CB52B2E3781C8B1B00C8A64D
-grep -q "$ID" <<<"$(security find-identity -v -p codesigning)" || { echo "Apple Development identity missing: Xcode > Settings > Accounts"; exit 1; }
+ID="${SIGN_ID:-AB33048703517BE9CB52B2E3781C8B1B00C8A64D}"   # the cloud passes the Developer ID identity; Xcode re-signs either way
+grep -q "$ID" <<<"$(security find-identity -v -p codesigning)" || { echo "Signing identity missing: $ID"; exit 1; }
 SPK="$APP/Contents/Frameworks/Sparkle.framework"
 for part in "$SPK/Versions/B/Autoupdate" "$SPK/Versions/B/Updater.app" "$SPK"; do codesign --force --options runtime --timestamp=none --sign "$ID" "$part"; done
 scripts/pack-widgets.sh "$APP" "$ID" --options runtime --timestamp=none
@@ -140,7 +140,7 @@ PY
 echo "Checked: $ZIP (version $VER, build $N)"
 
 # The disk image buyers open (drag Dateline onto Applications), checked by Apple and stapled. Updates still use the zip.
-# Signed with the local Developer ID identity (key + certificate in the login keychain; key file and certificate kept in Application Support/Dateline/devid).
+# Signed with the Developer ID identity (in the cloud: the DEVID_P12 secret in a throwaway keychain; originals in Application Support/Dateline/devid).
 DEVID="Developer ID Application: John Hesch (LJZ32VB25F)"
 grep -q "$DEVID" <<<"$(security find-identity -v -p codesigning)" || { echo "Developer ID identity missing: $DEVID"; exit 1; }
 DMG="$OUT/Dateline.dmg"; ST="$OUT/dmg-stage"; rm -rf "$ST" "$DMG"; mkdir -p "$ST"

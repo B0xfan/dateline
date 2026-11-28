@@ -1,0 +1,73 @@
+# Makes a Dateline release in the cloud (scripts/release.sh), so nothing compiles on John's Mac. Start it with scripts/cloud-release.sh.
+# The keys come from this repo's secrets and live only in this run's throwaway keychain and home folder.
+name: release
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "beta = John's Mac only, publish = everyone, promote = give a test version to everyone, dry-run = build and check only"
+        type: choice
+        options: [beta, publish, promote, dry-run]
+        default: beta
+      notes:
+        description: "What is new, in plain words (for promote: the test version, e.g. v0.1.61)"
+        type: string
+        required: true
+concurrency: release   # never two releases at once: both would pick the same version number
+permissions:
+  contents: write      # create and edit GitHub releases
+jobs:
+  release:
+    # macOS 26: on macOS 15 the icon tool crashes making the Mac icon.
+    runs-on: macos-26
+    timeout-minutes: 90   # build, then up to 30 minutes for each of Apple's two checks
+    env:
+      GH_TOKEN: ${{ github.token }}
+      MODE: ${{ inputs.mode }}
+      NOTES: ${{ inputs.notes }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use Xcode 26
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)" && xcodebuild -version
+      - name: Keys
+        if: inputs.mode != 'promote'
+        env:
+          DEVID_P12: ${{ secrets.DEVID_P12 }}
+          DEVID_P12_PASSWORD: ${{ secrets.DEVID_P12_PASSWORD }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          SPARKLE_KEY: ${{ secrets.SPARKLE_KEY }}
+          GOOGLE_CLIENT_JSON: ${{ secrets.GOOGLE_CLIENT_JSON }}
+        run: |
+          set -euo pipefail
+          S="$HOME/Library/Application Support/Dateline"; mkdir -p "$S" ~/.appstoreconnect/private_keys
+          printf '%s' "$SPARKLE_KEY" > "$S/update-signing.key"
+          printf '%s' "$GOOGLE_CLIENT_JSON" > "$S/google_client.json"
+          printf '%s' "$ASC_KEY_P8" > ~/.appstoreconnect/private_keys/AuthKey_S93537G5A5.p8
+          KC="$RUNNER_TEMP/release.keychain-db"; KP=$(openssl rand -hex 16)
+          security create-keychain -p "$KP" "$KC"
+          security set-keychain-settings -lut 7200 "$KC"
+          security unlock-keychain -p "$KP" "$KC"
+          printf '%s' "$DEVID_P12" | base64 -D > "$RUNNER_TEMP/devid.p12"
+          security import "$RUNNER_TEMP/devid.p12" -k "$KC" -P "$DEVID_P12_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/devid.p12"
+          curl -fsSL -o "$RUNNER_TEMP/g2.cer" https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer   # the certificate's issuer
+          security import "$RUNNER_TEMP/g2.cer" -k "$KC"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KP" "$KC" >/dev/null
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          security find-identity -v -p codesigning "$KC" | grep -q "Developer ID Application: John Hesch (LJZ32VB25F)"
+      - name: Release
+        env:
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          SIGN_ID: "Developer ID Application: John Hesch (LJZ32VB25F)"
+          DATELINE_RELEASE: "1"
+        run: |
+          case "$MODE" in
+            promote) scripts/release.sh --promote "$NOTES" ;;
+            dry-run) scripts/release.sh "$NOTES" ;;
+            *)       scripts/release.sh "$NOTES" "--$MODE" ;;
+          esac
+      - name: Remove the keys
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/release.keychain-db" 2>/dev/null || true
+          rm -rf "$HOME/Library/Application Support/Dateline" ~/.appstoreconnect
