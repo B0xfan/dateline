@@ -297,6 +297,11 @@ func selftest() -> Int32 {
     expect(menuWords(3, now: now, today: [ev("work", at(10, 26, 9, 46).addingTimeInterval(-1), at(10, 26, 11))]) != nil, "what's next")
     expect(menuWords(3, now: now, today: []) == nil, "a clear day shows the icon alone")
     expect(keySymbols("Control Option Space") == "⌃⌥Space", "quick add keys")
+    let late = ToDo(id: "l", listID: "", title: "late", due: at(10, 24, 0)), tue = ToDo(id: "t", listID: "", title: "tue", due: at(10, 27, 15), timed: true)
+    let ticked = ToDo(id: "k", listID: "", title: "done", due: at(10, 27, 0), done: true), menuList = [late, tue, ticked]
+    expect(menuTasks(menuList, day: now, now: now) { _ in false }.map(\.id) == ["l"], "menu: today lists the overdue task, not tomorrow's")
+    expect(menuTasks(menuList, day: at(10, 27, 0), now: now) { _ in false }.map(\.id) == ["t"], "menu: a picked day lists only its own tasks, not done ones")
+    expect(menuTasks(menuList, day: at(10, 27, 0), now: now) { _ in true }.isEmpty, "menu: a task already on the calendar stays out of another day")
     // Phase 7: subscribed calendars
     weatherSelftest(expect)
     a4Selftest(expect)

@@ -80,10 +80,11 @@ private struct Chip: ButtonStyle {
     }
 }
 
-/// The month on show: today in red with a dot, the day in use filled blue, a click goes there.
-private struct MonthGrid: View {
+/// The month on show: today in red with a dot, the day in use filled blue, a click goes there. Also the menu bar menu's small month.
+struct MonthGrid: View {
     @Binding var month: Date
     let selected: Date, today: Date
+    var cell: CGFloat = 32  // day height; the menu bar menu uses a smaller one
     let choose: (Date) -> Void
 
     private var days: [Date] {
@@ -110,7 +111,7 @@ private struct MonthGrid: View {
                 }
                 ForEach(days, id: \.self) { d in
                     DayCell(day: d, inMonth: cal.isDate(d, equalTo: month, toGranularity: .month),
-                            isToday: cal.isDate(d, inSameDayAs: today), isSelected: cal.isDate(d, inSameDayAs: selected)) { choose(d) }
+                            isToday: cal.isDate(d, inSameDayAs: today), isSelected: cal.isDate(d, inSameDayAs: selected), height: cell) { choose(d) }
                 }
             }
         }
@@ -125,7 +126,7 @@ private struct MonthGrid: View {
 }
 
 private struct DayCell: View {
-    let day: Date, inMonth: Bool, isToday: Bool, isSelected: Bool
+    let day: Date, inMonth: Bool, isToday: Bool, isSelected: Bool, height: CGFloat
     let action: () -> Void
     @State private var hover = false
 
@@ -134,7 +135,7 @@ private struct DayCell: View {
             Text(cal.component(.day, from: day), format: .number)
                 .font(.system(size: 13, weight: isToday || isSelected ? .bold : .regular)).monospacedDigit()
                 .foregroundStyle(isSelected ? Color.white : isToday ? Palette.now : inMonth ? Palette.text : Palette.text3)
-                .frame(maxWidth: .infinity).frame(height: 32)
+                .frame(maxWidth: .infinity).frame(height: height)
                 .background(isSelected ? Palette.accent : hover ? Palette.side : .clear, in: RoundedRectangle(cornerRadius: 8))
                 .overlay(alignment: .bottom) {
                     if isToday { Circle().fill(isSelected ? Color.white : Palette.now).frame(width: 4, height: 4).padding(.bottom, 3) }

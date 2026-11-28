@@ -24,6 +24,16 @@ func menuWords(_ show: Int, now: Date, today: [Item]) -> String? {
     }
 }
 
+// The tasks the menu lists for a day: today also lists overdue ones, another day only those due that day.
+// A4 tasks that show on the calendar as events stay out (except overdue ones, on today).
+func menuTasks(_ todos: [ToDo], day: Date, now: Date, onCalendar: (ToDo) -> Bool) -> [ToDo] {
+    let isToday = cal.isDate(day, inSameDayAs: now)
+    return todos.filter { t in
+        !t.done && (!onCalendar(t) || (isToday && isOverdue(t, now: now)))
+            && t.due.map { isToday ? cal.startOfDay(for: $0) <= cal.startOfDay(for: now) : cal.isDate($0, inSameDayAs: day) } == true
+    }
+}
+
 // Calendar outline with the day's number, drawn as a template so it follows the menu bar's light or dark.
 func dateIcon(_ day: Int) -> NSImage {
     let img = NSImage(size: NSSize(width: 17, height: 16), flipped: true) { _ in
@@ -86,20 +96,44 @@ final class MenuBar: NSObject {
     }
 }
 
-// The menu under the icon (the mockup's dropdown).
+// The menu under the icon (the mockup's dropdown). The small month on top (approved mockup 2026-11-28) picks the day the list shows.
 struct MenuDrop: View {
     @ObservedObject var app: AppState
     @ObservedObject var store: Store
-    let now: Date, items: [Item]
+    let now: Date, items: [Item]  // today's events
     let close: () -> Void
+    @State private var day: Date  // the day the list shows; each opening starts on today
+    @State private var month: Date  // first day of the small month on show
+
+    init(app: AppState, store: Store, now: Date, items: [Item], start: Date? = nil, close: @escaping () -> Void) {
+        self.app = app; self.store = store; self.now = now; self.items = items; self.close = close
+        _day = State(initialValue: cal.startOfDay(for: start ?? now))  // start: another day, for the pictures
+        _month = State(initialValue: cal.dateInterval(of: .month, for: now)?.start ?? now)
+    }
 
     var body: some View {
-        let tasks = app.calendarTodos.filter { !$0.done && (!app.store.a4OnCalendar($0) || isOverdue($0, now: now)) && $0.due.map { cal.startOfDay(for: $0) <= cal.startOfDay(for: now) } == true }
+        let isToday = cal.isDate(day, inSameDayAs: now)
+        let events = isToday ? items : store.between(day, cal.date(byAdding: .day, value: 1, to: day) ?? day)
+            .filter { !store.hidden.contains($0.calendarID) && cal.isDate($0.start, inSameDayAs: day) }
+        let tasks = menuTasks(app.calendarTodos, day: day, now: now) { app.store.a4OnCalendar($0) }
         VStack(alignment: .leading, spacing: 0) {
-            HStack { Text("Today · " + dateText(now, "EEE MMM d")).fontWeight(.semibold); Spacer(); Text("Week \(weekNumber(now))").foregroundStyle(Palette.text3) }
-                .padding(.horizontal, 8).padding(.top, 4).padding(.bottom, 8)
-            if items.isEmpty && tasks.isEmpty { Text("Nothing on today").foregroundStyle(Palette.text3).padding(.horizontal, 8).padding(.vertical, 4) }
-            ForEach(items) { it in
+            MonthGrid(month: $month, selected: day, today: now, cell: 26) { d in
+                day = cal.startOfDay(for: d)
+                if !cal.isDate(d, equalTo: month, toGranularity: .month) { month = cal.dateInterval(of: .month, for: d)?.start ?? d }
+            }
+            .padding(.horizontal, 4)
+            Palette.line.frame(height: 1).padding(.horizontal, 4).padding(.vertical, 4)
+            HStack {
+                Text((isToday ? "Today · " : "") + dateText(day, "EEE MMM d")).fontWeight(.semibold)
+                Spacer()
+                if isToday { Text("Week \(weekNumber(now))").foregroundStyle(Palette.text3) } else {
+                    Button("Back to today") { day = cal.startOfDay(for: now); month = cal.dateInterval(of: .month, for: now)?.start ?? now }
+                        .buttonStyle(.plain).font(.ui(12)).foregroundStyle(Palette.accent)
+                }
+            }
+            .padding(.horizontal, 8).padding(.top, 4).padding(.bottom, 8)
+            if events.isEmpty && tasks.isEmpty { Text(isToday ? "Nothing on today" : "Nothing on this day").foregroundStyle(Palette.text3).padding(.horizontal, 8).padding(.vertical, 4) }
+            ForEach(events) { it in
                 row(Circle().fill(store.color(it)), it.shownTitle, it.allDay ? "all day" : timeText(it.start)) { close(); app.openEvent(it) }
             }
             ForEach(tasks) { t in
