@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Picture check for the widgets: draws all five in every size, light and dark, into the folder given (default build/widget-pictures).
+# Picture check for the widgets: draws all six in every size, light and dark, into the folder given (default build/widget-pictures).
 # Needs a debug build first (swift build --product DatelineWidgets).
 set -euo pipefail
 cd "$(dirname "$0")/.."

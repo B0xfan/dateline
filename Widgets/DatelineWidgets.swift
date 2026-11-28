@@ -1,5 +1,5 @@
-// Dateline's desktop (Mac) and Home Screen (iPhone) widgets, approved mockup John 2026-11-27: Today, Up next, Tasks,
-// This week and Month. They read the copy the app leaves in the app group (WidgetLogic.swift); none reads calendars itself.
+// Dateline's desktop (Mac) and Home Screen (iPhone, iPad) widgets, approved mockups John 2026-11-27/28: Today, Up next, Tasks,
+// This week, Month and Week ahead (extra large). They read the copy the app leaves in the app group (WidgetLogic.swift); none reads calendars itself.
 // Each widget picks its own calendar set; a tick in Tasks goes back to the app, which saves it like a click on the task.
 import SwiftUI
 import WidgetKit
@@ -10,7 +10,7 @@ import DatelineCore
 @main
 #endif
 struct DatelineWidgets: WidgetBundle {
-    var body: some Widget { TodayWidget(); NextWidget(); TasksWidget(); WeekWidget(); MonthWidget() }
+    var body: some Widget { TodayWidget(); NextWidget(); TasksWidget(); WeekWidget(); MonthWidget(); AheadWidget() }
 }
 
 // MARK: - Calendar set choice
@@ -97,6 +97,8 @@ struct TodayWidget: Widget { var body: some WidgetConfiguration { config("today"
 struct NextWidget: Widget { var body: some WidgetConfiguration { config("next", "Up next", "Your next event, and a button to add one.", [.systemSmall]) { NextView(e: $0) } } }
 struct TasksWidget: Widget { var body: some WidgetConfiguration { config("tasks", "Tasks", "Tasks due today and late ones. Tick them off here.", [.systemSmall, .systemMedium, .systemLarge]) { TasksView(e: $0) } } }
 struct WeekWidget: Widget { var body: some WidgetConfiguration { config("week", "This week", "The next seven days at a glance.", [.systemMedium, .systemLarge]) { WeekView(e: $0) } } }
+// The one extra-large size (iPad Home Screen, Mac desktop), approved mockup John 2026-11-28.
+struct AheadWidget: Widget { var body: some WidgetConfiguration { config("ahead", "Week ahead", "Today, the next six days and your tasks, in one big widget.", [.systemExtraLarge]) { AheadView(e: $0) } } }
 struct MonthWidget: Widget { var body: some WidgetConfiguration { config("month", "Month", "This month, with dots on busy days.", [.systemSmall, .systemLarge]) { MonthView(e: $0) } } }
 
 // MARK: - Pieces
@@ -220,10 +222,7 @@ struct TasksView: View {
             }
             ForEach(list.prefix(fits), id: \.id) { t in
                 HStack(spacing: 6) {
-                    Button(intent: TickTask(id: t.id)) {
-                        Image(systemName: t.done ? "checkmark.circle.fill" : "circle").foregroundStyle(t.done ? accent : .secondary)
-                    }.buttonStyle(.plain)
-                    Text(t.title).strikethrough(t.done).foregroundStyle(t.done ? .secondary : .primary).lineLimit(1)
+                    TaskTick(t: t)
                     Spacer(minLength: 0)
                     if let d = t.due, d < start, !t.done { Text(dateText(d, "MMM d")).foregroundStyle(nowRed) }
                     else if t.timed, let d = t.due { Text(timeText(d, short: true)).foregroundStyle(.secondary) }
@@ -235,6 +234,80 @@ struct TasksView: View {
         }
         .font(.caption)
         .widgetURL(link(e.date))
+    }
+}
+
+/// A task's tick circle and title; a tick goes back to the app (TickTask).
+struct TaskTick: View {
+    let t: WSnap.Job
+    var late = false
+    var body: some View {
+        HStack(spacing: 6) {
+            Button(intent: TickTask(id: t.id)) {
+                Image(systemName: t.done ? "checkmark.circle.fill" : "circle").foregroundStyle(t.done ? accent : late ? nowRed : .secondary)
+            }.buttonStyle(.plain)
+            Text(t.title).strikethrough(t.done).foregroundStyle(t.done ? .secondary : late ? nowRed : .primary).lineLimit(1)
+        }
+    }
+}
+
+// MARK: - Week ahead (extra large)
+
+struct AheadView: View {
+    let e: Entry
+    var body: some View {
+        let today = cal.startOfDay(for: e.date)
+        let list = e.snap.on(today).filter { $0.allDay || $0.end > e.date }
+        let tasks = e.snap.due(now: e.date)
+        HStack(alignment: .top, spacing: 16) {
+            VStack(alignment: .leading, spacing: 8) {  // the head opens today, each row its event (a link inside a link would be ambiguous)
+                Tap(link(today)) { DayHead(day: today, weather: e.snap.weather[wxDayKey(today)]) }
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(list.prefix(6), id: \.id) { Row(ev: $0) }
+                    if list.isEmpty { Text("Nothing else today").foregroundStyle(.secondary) }
+                    if list.count > 6 { Text("+\(list.count - 6) more").foregroundStyle(.secondary) }
+                }.font(.footnote)
+                Spacer(minLength: 0)
+            }
+            .frame(width: 190, alignment: .leading)
+            Divider()
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .top, spacing: 8) {
+                    ForEach((1..<7).map { addDays(today, $0) }, id: \.self) { d in
+                        let evs = e.snap.on(d)
+                        Tap(link(d)) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(dateText(d, "EEE d")).font(.subheadline.bold())
+                                ForEach(evs.prefix(3), id: \.id) { ev in
+                                    HStack(spacing: 4) {
+                                        RoundedRectangle(cornerRadius: 1.5).fill(Color(hex: ev.color)).frame(width: 3)
+                                        VStack(alignment: .leading, spacing: 0) {
+                                            Text(ev.title).fontWeight(.semibold).lineLimit(2)
+                                            Text(ev.allDay ? "All day" : timeText(ev.start, short: true)).foregroundStyle(.secondary).lineLimit(1)
+                                        }
+                                    }
+                                    .fixedSize(horizontal: false, vertical: true)
+                                }
+                                if evs.isEmpty { Text("Free").foregroundStyle(.tertiary) }
+                                if evs.count > 3 { Text("+\(evs.count - 3) more").foregroundStyle(.secondary) }
+                                Spacer(minLength: 0)
+                            }
+                            .font(.caption)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        }
+                    }
+                }
+                Divider()
+                HStack(spacing: 14) {
+                    Text("TASKS").font(.caption2.bold()).foregroundStyle(.secondary)
+                    ForEach(tasks.prefix(3), id: \.id) { t in TaskTick(t: t, late: !t.done && (t.due.map { $0 < today } ?? false)) }
+                    if tasks.isEmpty { Text("All done for today").foregroundStyle(.secondary) }
+                    if tasks.count > 3 { Text("+\(tasks.count - 3) more").foregroundStyle(.secondary) }
+                    Spacer(minLength: 0)
+                }
+                .font(.footnote)
+            }
+        }
     }
 }
 
@@ -333,6 +406,9 @@ extension WSnap {
             .init(id: "c", title: "Dinner with Sam", cal: "p", color: "#30a46c", start: at(0, 19), end: at(0, 21)),
             .init(id: "d", title: "Market day", cal: "p", color: "#f5a623", start: at(2, 0), end: at(3, 0), allDay: true),
             .init(id: "e", title: "Yoga", cal: "p", color: "#8e4ec6", start: at(3, 7), end: at(3, 8)),
+            .init(id: "f", title: "Electrician", cal: "p", color: "#f5a623", start: at(1, 10), end: at(1, 11)),
+            .init(id: "g", title: "Call with Lee", cal: "w", color: "#2f6fde", start: at(4, 16), end: at(4, 17)),
+            .init(id: "h", title: "Lunch with Sam", cal: "p", color: "#30a46c", start: at(5, 12.5), end: at(5, 13.5)),
         ]
         s.tasks = [.init(id: "1", title: "Pay the water bill", list: "l", due: at(-1, 0)), .init(id: "2", title: "Call the plumber", list: "l", due: at(0, 0)),
                    .init(id: "3", title: "Book flights", list: "l", due: at(0, 0))]

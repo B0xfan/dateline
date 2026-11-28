@@ -8,13 +8,14 @@ import DatelineCore
     @MainActor static func main() {
         let out = URL(fileURLWithPath: CommandLine.arguments[1])
         let now = cal.startOfDay(for: Date()).addingTimeInterval(10.5 * 3600)
-        let sizes: [WidgetFamily: CGSize] = [.systemSmall: .init(width: 170, height: 170), .systemMedium: .init(width: 364, height: 170), .systemLarge: .init(width: 364, height: 382)]
+        let sizes: [WidgetFamily: CGSize] = [.systemSmall: .init(width: 170, height: 170), .systemMedium: .init(width: 364, height: 170), .systemLarge: .init(width: 364, height: 382), .systemExtraLarge: .init(width: 715, height: 337)]
         let all: [(String, [WidgetFamily], (Entry) -> AnyView)] = [
             ("today", [.systemSmall, .systemMedium, .systemLarge], { AnyView(TodayView(e: $0)) }),
             ("next", [.systemSmall], { AnyView(NextView(e: $0)) }),
             ("tasks", [.systemSmall, .systemMedium, .systemLarge], { AnyView(TasksView(e: $0)) }),
             ("week", [.systemMedium, .systemLarge], { AnyView(WeekView(e: $0)) }),
             ("month", [.systemSmall, .systemLarge], { AnyView(MonthView(e: $0)) }),
+            ("ahead", [.systemExtraLarge], { AnyView(AheadView(e: $0)) }),
         ]
         for (name, families, make) in all {
             for f in families {
