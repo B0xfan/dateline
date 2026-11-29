@@ -121,6 +121,11 @@ public func tripList(_ all: [Item], now: Date) -> [Item] {
     all.filter { $0.geo != nil && !$0.allDay && !$0.noTravel && $0.start > now && $0.start < now.addingTimeInterval(7 * 86400) }.sorted { $0.start < $1.start }
 }
 
+extension Item {
+    /// The same event on the iPhone and the watch (each device's own ids differ): its calendar id plus its start, so repeats stay apart. Nil when unknown.
+    public var tripKey: String? { uid.isEmpty ? nil : uid + "|" + String(Int(start.timeIntervalSince1970)) }
+}
+
 @MainActor
 extension Store {
     // A place typed with no pick gets its spot from Apple Maps once the event is saved; skipped if the place was changed or picked meanwhile,
@@ -181,6 +186,9 @@ public final class Trips {
         await alerts(plan ? list.filter { ($0.leave ?? WorkWeek.leave) && out[$0.id] != nil } : [], minutes: out)  // an empty list takes back alerts planned before
         return again
     }
+
+    /// When Apple Maps last gave this event's drive time (nil: not asked yet), so the newest of the iPhone's and the watch's wins.
+    public func checked(_ id: String) -> Date? { checks[id]?.at }
 
     private func origin(_ it: Item, all: [Item], store: Store) async -> Geo? {
         switch it.from {

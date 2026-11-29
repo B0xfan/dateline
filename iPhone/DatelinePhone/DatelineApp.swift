@@ -37,6 +37,7 @@ struct DatelineApp: App {
 
     var body: some Scene {
         WindowGroup { RootView().environmentObject(app).environmentObject(app.store) }
+            .backgroundTask(.appRefresh(DriveRefresh.id)) { await DriveRefresh.run() }
             .onChange(of: phase) {
                 // the pictures and checks never touch the real icon or ask; on leaving too, in case midnight passed with Dateline open
                 if !app.sample, phase == .active { Task { await DateBadge.update(ask: true) } }
@@ -360,10 +361,18 @@ final class PhoneState: ObservableObject {
     }
 
     /// Drive times for the next 7 days' events with a place, from Apple Maps, and their leave alerts (the Mac's planTravel, same shared planner).
-    func planTravel() {
+    /// The minutes go on to the watch, and the next background re-check is booked (DriveRefresh).
+    func planTravel() { Task { await planTravelNow() } }
+
+    func planTravelNow() async {
         guard store.access == .granted else { return }  // the pictures keep their made-up 25 minutes
-        let all = store.soon.filter { !store.hidden.contains($0.calendarID) }
-        Task { if await trips.run(tripList(all, now: Date()), all: all, store: store, done: { m in if self.drive != m { self.drive = m } }) { planTravel() } }
+        let all = store.soon.filter { !store.hidden.contains($0.calendarID) }, list = tripList(all, now: Date())
+        let again = await trips.run(list, all: all, store: store) { m in
+            if self.drive != m { self.drive = m }
+            WatchLink.shared.sendDrive(m, items: list, trips: self.trips)
+        }
+        DriveRefresh.schedule(list)
+        if again { await planTravelNow() }
     }
 
     /// A saved change to an event (drag, stretch, edit): Undo puts `old` back.

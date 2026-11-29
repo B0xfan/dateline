@@ -5,10 +5,22 @@ import SwiftUI
 import Combine
 import WatchConnectivity
 import WidgetKit
+import WatchKit
 import DatelineCore
+
+/// The link to the phone starts at launch, including the quiet launches iOS makes to hand over new drive times.
+final class WatchDelegate: NSObject, WKApplicationDelegate {
+    func applicationDidFinishLaunching() {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-demo") { return }  // the cloud pictures never link to a phone
+        #endif
+        Phone.shared.start()
+    }
+}
 
 @main
 struct DatelineWatchApp: App {
+    @WKApplicationDelegateAdaptor(WatchDelegate.self) private var delegate
     @StateObject private var app: WatchState = MainActor.assumeIsolated {
         #if DEBUG
         if let demo = WatchDemo.make() { return demo }  // debug builds only: sample calendars for the cloud pictures, never a real calendar
@@ -20,6 +32,7 @@ struct DatelineWatchApp: App {
     var body: some Scene {
         WindowGroup { WatchRoot().environmentObject(app).environmentObject(app.store) }
             .onChange(of: phase) { if phase == .active { app.wake() } }
+            .backgroundTask(.watchConnectivity) { await Phone.shared.drain() }  // drive times sent while Dateline was closed
     }
 }
 
@@ -42,6 +55,7 @@ final class WatchState: ObservableObject {
     private var watching: AnyCancellable?
     private var pieces: AnyCancellable?
     private var shownNext: String?, shownLeft = -1
+    private var fromPhone: Any?
 
     init(store: Store, sample: Bool, now: Date = Date()) {
         self.store = store; self.sample = sample; self.now = now
@@ -50,6 +64,9 @@ final class WatchState: ObservableObject {
         LeaveAlerts.shared.install()  // the leave alert's Directions button
         Here.shared.start()
         Phone.shared.start()
+        fromPhone = NotificationCenter.default.addObserver(forName: Phone.driveCame, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.mergeDrive(reload: false) }  // the link already asked the face to redraw
+        }
         // Reminders read back: a tick it now agrees with is no longer the watch's to show (a later change on the phone or Mac wins).
         watching = store.$todos.sink { [weak self] list in
             guard let self, !self.ticked.isEmpty else { return }
@@ -77,11 +94,18 @@ final class WatchState: ObservableObject {
         Here.shared.refresh()
         let soon = tripList(store.between(now, now.addingTimeInterval(86400)), now: now)
         Task { _ = await trips.run(soon, all: soon, store: store, alerts: false) { m in
-            guard self.drive != m else { return }
-            let before = self.drive; self.drive = m; Shared.save(drive: m)
-            // only the Next piece shows a leave time; ask again only when the one shown moved (the reload budget is small)
-            if let it = pickNext(self.coming, at: self.now), before[it.id] != m[it.id] { WidgetCenter.shared.reloadTimelines(ofKind: "next") }
+            Shared.save(own: m.reduce(into: [:]) { o, e in if let at = self.trips.checked(e.key) { o[e.key] = [Double(e.value), at.timeIntervalSince1970] } })
+            self.mergeDrive(reload: true)
         } }
+    }
+
+    /// The newer of the watch's and the iPhone's drive time for each event.
+    func mergeDrive(reload: Bool) {
+        let m = Shared.drive(for: store.items)
+        guard drive != m else { return }
+        let before = drive; drive = m
+        // only the Next piece shows a leave time; ask again only when the one shown moved (the reload budget is small)
+        if reload, let it = pickNext(coming, at: now), before[it.id] != m[it.id] { WidgetCenter.shared.reloadTimelines(ofKind: "next") }
     }
 
     /// The engine reads only the days asked for: yesterday (late tasks' days are not needed) to tomorrow.
@@ -115,8 +139,33 @@ final class WatchState: ObservableObject {
 /// The link to the phone. A message when the phone is near, otherwise a queued transfer that arrives when it is.
 final class Phone: NSObject, WCSessionDelegate {
     static let shared = Phone()
+    static let driveCame = Notification.Name("driveCame")
     private var waiting: [[String: Any]] = []  // queued before the link was up; sent once it is (main thread only)
-    func start() { guard WCSession.isSupported() else { return }; WCSession.default.delegate = self; WCSession.default.activate() }
+    private var started = false
+    func start() {
+        guard WCSession.isSupported(), !started else { return }
+        started = true; WCSession.default.delegate = self; WCSession.default.activate()
+    }
+    /// A quiet launch to hand over what the phone sent: the link must be up and stay so until it is all in (at most 10 seconds).
+    @MainActor func drain() async {
+        start()
+        let s = WCSession.default
+        var tries = 0
+        while tries < 20, s.activationState != .activated || s.hasContentPending { tries += 1; try? await Task.sleep(for: .milliseconds(500)) }
+    }
+    /// The iPhone's newest drive times: kept for the face pieces, which redraw only when a minute changed (their reload budget is small).
+    private func take(_ m: [String: Any]) {
+        guard let d = m["drive"] as? [String: [Double]] else { return }
+        DispatchQueue.main.async {
+            let minutes = { (x: [String: [Double]]) in x.mapValues { $0.first ?? 0 } }
+            let changed = minutes(d) != minutes(Shared.phone)
+            Shared.save(phone: d)
+            if changed { WidgetCenter.shared.reloadTimelines(ofKind: "next") }
+            NotificationCenter.default.post(name: Self.driveCame, object: nil)
+        }
+    }
+    func session(_ s: WCSession, didReceiveApplicationContext c: [String: Any]) { take(c) }
+    func session(_ s: WCSession, didReceiveUserInfo u: [String: Any]) { take(u) }
     /// `reply` gets nil when saved (or queued for later), else an error message. Only `queue` messages wait for a phone out of reach:
     /// a failed send may still have arrived, which is harmless for a tick but would add an event twice.
     func send(_ m: [String: Any], queue: Bool, reply: ((String?) -> Void)? = nil) {
@@ -130,6 +179,7 @@ final class Phone: NSObject, WCSessionDelegate {
     }
     func session(_ s: WCSession, activationDidCompleteWith st: WCSessionActivationState, error: Error?) {
         guard st == .activated else { return }
+        take(s.receivedApplicationContext)
         DispatchQueue.main.async { self.waiting.forEach { s.transferUserInfo($0) }; self.waiting = [] }
     }
 }

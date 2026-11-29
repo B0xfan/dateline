@@ -5,10 +5,23 @@ import WidgetKit
 import DatelineCore
 
 /// The watch app and its face pieces share drive times through the app group (the pieces can't ask Apple Maps themselves).
+/// Two sources, each [minutes, when Apple Maps answered]: the watch's own by its event id, and the iPhone's (asked in the
+/// background, so the face stays current with neither app open) by trip key, as the two devices' event ids differ.
 enum Shared {
     static let group = UserDefaults(suiteName: "group.com.johnhesch.dateline")
-    static var drive: [String: Int] { group?.dictionary(forKey: "drive") as? [String: Int] ?? [:] }
-    static func save(drive: [String: Int]) { group?.set(drive, forKey: "drive") }
+    static func save(own: [String: [Double]]) { group?.set(own, forKey: "driveOwn") }
+    static var phone: [String: [Double]] { group?.dictionary(forKey: "drivePhone") as? [String: [Double]] ?? [:] }
+    static func save(phone: [String: [Double]]) { group?.set(phone, forKey: "drivePhone") }
+    /// Minutes by the watch's event id: the newer answer of the two for each event.
+    static func drive(for items: [Item]) -> [String: Int] {
+        let own = group?.dictionary(forKey: "driveOwn") as? [String: [Double]] ?? [:], phone = phone
+        var out: [String: Int] = [:]
+        for it in items {
+            let best = [own[it.id], it.tripKey.flatMap { phone[$0] }].compactMap { $0 }.filter { $0.count == 2 }.max { $0[1] < $1[1] }
+            if let best { out[it.id] = Int(best[0]) }
+        }
+        return out
+    }
 }
 
 /// What the pieces show at one minute: the event on now or next today, the one after it, and tasks still open today.

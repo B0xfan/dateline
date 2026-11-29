@@ -122,6 +122,7 @@ enum SelfTest {
         licenseSelftest { ok, name in check(ok, name) }
         weatherSelftest { ok, name in check(ok, name) }
         syncSelftest { ok, name in check(ok, name) }  // a pretend iCloud in memory, never the real one
+        DriveRefresh.selftest { ok, name in check(ok, name) }  // works out times only: never books a real background wake
 
         check(store.activeSet?.name == "Family" && store.hidden.contains("work") && !store.hidden.contains("family"), "the Family set shows only its calendars")
         check(app.mode == .list, "the calendar opens on the list")

@@ -45,6 +45,7 @@ struct Provider: TimelineProvider {
         guard AppleCalendar.hasEventAccess else { return [FaceEntry(date: now, noAccess: true)] }
         let colors = Dictionary(src.calendars().map { ($0.id, $0.color) }, uniquingKeysWith: { a, _ in a })
         let tasks = await withCheckedContinuation { c in src.readReminders { c.resume(returning: $0) } }
-        return FaceEntry.timeline(now: now, items: src.events(from: now, to: now.addingTimeInterval(86400)), colors: colors, drive: Shared.drive, tasks: tasks)
+        let items = src.events(from: now, to: now.addingTimeInterval(86400))
+        return FaceEntry.timeline(now: now, items: items, colors: colors, drive: Shared.drive(for: items), tasks: tasks)
     }
 }

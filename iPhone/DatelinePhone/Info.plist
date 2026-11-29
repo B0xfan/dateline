@@ -38,6 +38,15 @@
 	<string>Dateline uses where you are for the sunrise, the weather and drive times.</string>
 	<key>NSRemindersFullAccessUsageDescription</key>
 	<string>Dateline shows your reminders as tasks on the calendar.</string>
+	<!-- iOS wakes Dateline now and then to ask drive times again for the leave alerts and the watch (DriveRefresh) -->
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>fetch</string>
+	</array>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>com.johnhesch.dateline.drive</string>
+	</array>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<!-- a tap on a Home Screen widget opens dateline://day/..., dateline://event/... or dateline://add -->
