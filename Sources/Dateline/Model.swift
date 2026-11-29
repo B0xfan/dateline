@@ -274,6 +274,14 @@ final class AppState: ObservableObject {
         }
     }
 
+    // Puts the cursor in the add box, through AppKit: SwiftUI's focus switch for the toolbar field could go stale, and then N did nothing.
+    func takeAddCursor() {
+        func field(_ v: NSView) -> NSTextField? { (v as? NSTextField).flatMap { $0.placeholderString == AddBox.placeholder ? $0 : nil } ?? v.subviews.lazy.compactMap(field).first }
+        for w in NSApp?.windows ?? [] where w.identifier?.rawValue.hasPrefix("main") == true {
+            if let f = (w.contentView?.superview).flatMap(field) { w.makeFirstResponder(f); return }  // the superview holds the toolbar too
+        }
+    }
+
     // Return in the quick add box.
     func commitQuick() {
         guard !quick.text.trimmingCharacters(in: .whitespaces).isEmpty else { return }

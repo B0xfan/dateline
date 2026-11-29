@@ -419,7 +419,7 @@ struct AddBox: View {
         .onChange(of: focused) { _, f in box.focused = f }
         .onDisappear { box.focused = false }  // it moves under the toolbar in a narrow window; a stale "focused" would turn the next Tab into a new event
         .onChange(of: box.focused) { _, f in if !f { focused = false } }
-        .onChange(of: box.focusAsks) { _, _ in focused = true }
+        .onChange(of: box.focusAsks) { _, _ in app.takeAddCursor() }
     }
 }
 
