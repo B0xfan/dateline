@@ -5,7 +5,7 @@ import WidgetKit
 import DatelineCore
 
 /// The watch app and its face pieces share drive times through the app group (the pieces can't ask Apple Maps themselves).
-/// Two sources, each [minutes, when Apple Maps answered]: the watch's own by its event id, and the iPhone's (asked in the
+/// Two sources, each [minutes (-1: no drive), how current the answer is]: the watch's own by its event id, and the iPhone's (asked in the
 /// background, so the face stays current with neither app open) by trip key, as the two devices' event ids differ.
 enum Shared {
     static let group = UserDefaults(suiteName: "group.com.johnhesch.dateline")
@@ -18,7 +18,7 @@ enum Shared {
         var out: [String: Int] = [:]
         for it in items {
             let best = [own[it.id], it.tripKey.flatMap { phone[$0] }].compactMap { $0 }.filter { $0.count == 2 }.max { $0[1] < $1[1] }
-            if let best { out[it.id] = Int(best[0]) }
+            if let best, best[0] >= 0 { out[it.id] = Int(best[0]) }
         }
         return out
     }

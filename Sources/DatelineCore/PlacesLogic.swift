@@ -29,6 +29,8 @@ public let tamarindo = Geo(lat: 10.30, lon: -85.84)  // the mockups' town, for t
 public final class Here: NSObject, ObservableObject, CLLocationManagerDelegate {
     public static let shared = Here()
     @Published public var spot: Geo? = (UserDefaults.standard.array(forKey: "lastSpot") as? [Double]).flatMap { $0.count == 2 ? Geo(lat: $0[0], lon: $0[1]) : nil }
+    /// When `spot` was found (distantPast for one saved before this was kept).
+    public var spotAt: Date { UserDefaults.standard.object(forKey: "lastSpotAt") as? Date ?? .distantPast }
     private var manager: CLLocationManager?
 
     public func start() {
@@ -48,6 +50,7 @@ public final class Here: NSObject, ObservableObject, CLLocationManagerDelegate {
         Task { @MainActor in
             self.spot = Geo(lat: c.latitude, lon: c.longitude)
             UserDefaults.standard.set([c.latitude, c.longitude], forKey: "lastSpot")
+            UserDefaults.standard.set(Date(), forKey: "lastSpotAt")
         }
     }
     public nonisolated func locationManager(_ m: CLLocationManager, didFailWithError error: Error) {}  // no fix: the last saved spot stays
@@ -144,10 +147,13 @@ extension Store {
 @MainActor
 public final class Trips {
     public init() {}
-    private struct Check { let minutes: Int?; let at: Date; let start: Date; let geo: Geo; let origin: Geo }
+    // `basis`: how current the answer is, for "newest wins" between the iPhone and the watch. A drive from where you are is only as
+    // current as that spot, which a phone woken in the background can't refresh (it may be the morning's).
+    private struct Check { let minutes: Int?; let at: Date; let start: Date; let geo: Geo; let origin: Geo; let basis: Date }
     private var checks: [String: Check] = [:]
     private var spots: [Bool: Geo] = [:]  // Home (false) and Work (true) from Contacts, read once per run of the app
     private var running = false, again = false
+    public var busy: Bool { running }
     private var asked = false  // notification permission asked this run
 
     // `list`: the events to plan, soonest first. `all`: every coming event, for "the event before".
@@ -161,7 +167,8 @@ public final class Trips {
         for it in list where asks < 15 {  // shortcut: at most 15 Apple Maps asks per round (it limits them); the rest wait for the next round, 5 minutes on
             let geo = it.geo!, c = checks[it.id]
             // Start not known yet (location not in, or no Home/Work address): nothing saved, so the next round tries again.
-            guard let origin = await origin(it, all: all, store: store) else { continue }
+            guard let start = await origin(it, all: all, store: store) else { continue }
+            let (origin, here) = start
             let stale = c == nil || c!.start != it.start || c!.geo != geo || c!.origin.location.distance(from: origin.location) > 1000
                 || now.timeIntervalSince(c!.at) > 6 * 3600
                 || (it.start.timeIntervalSince(now) < 3600 && c!.at < it.start.addingTimeInterval(-3600))  // again in the last hour, for traffic
@@ -176,7 +183,7 @@ public final class Trips {
             guard let eta = try? await MKDirections(request: r).calculateETA() else { continue }
             // Under 2 minutes away: already there, no block and no alert.
             let m = Int((eta.expectedTravelTime / 60).rounded(.up))
-            checks[it.id] = Check(minutes: m >= 2 ? m : nil, at: now, start: it.start, geo: geo, origin: origin)
+            checks[it.id] = Check(minutes: m >= 2 ? m : nil, at: now, start: it.start, geo: geo, origin: origin, basis: here ? min(now, Here.shared.spotAt) : now)
         }
         let ids = Set(list.map(\.id))
         checks = checks.filter { ids.contains($0.key) }
@@ -187,23 +194,25 @@ public final class Trips {
         return again
     }
 
-    /// When Apple Maps last gave this event's drive time (nil: not asked yet), so the newest of the iPhone's and the watch's wins.
-    public func checked(_ id: String) -> Date? { checks[id]?.at }
+    /// This event's last Apple Maps answer: minutes (nil: under 2, no drive) and how current it is, so the newest of the
+    /// iPhone's and the watch's wins. Nil when not asked yet.
+    public func checked(_ id: String) -> (minutes: Int?, basis: Date)? { checks[id].map { ($0.minutes, $0.basis) } }
 
-    private func origin(_ it: Item, all: [Item], store: Store) async -> Geo? {
+    // The start, and whether it is where you are (Here).
+    private func origin(_ it: Item, all: [Item], store: Store) async -> (Geo, Bool)? {
         switch it.from {
-        case .here: return Here.shared.spot
+        case .here: return Here.shared.spot.map { ($0, true) }
         case .before:
             let prev = all.filter { $0.geo != nil && !$0.allDay && $0.id != it.id && $0.end <= it.start && cal.isDate($0.end, inSameDayAs: it.start) }.max { $0.end < $1.end }
-            if let g = prev?.geo { return g }
-            return Here.shared.spot
+            if let g = prev?.geo { return (g, false) }
+            return Here.shared.spot.map { ($0, true) }
         case .home, .work:
             let work = it.from == .work
-            if let s = spots[work] { return s }
+            if let s = spots[work] { return (s, false) }
             guard case .success(let p) = await store.meAddress(work: work) else { return nil }  // not kept, so it is tried again
             let s = Geo(lat: p.lat, lon: p.lon)
             spots[work] = s
-            return s
+            return (s, false)
         }
     }
 

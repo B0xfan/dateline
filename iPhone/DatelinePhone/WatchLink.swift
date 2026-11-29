@@ -8,15 +8,16 @@ import DatelineCore
 @MainActor
 final class WatchLink: NSObject, WCSessionDelegate {
     static let shared = WatchLink()
-    private weak var app: PhoneState?
+    private var app: PhoneState?  // held, not weak: a quiet background launch has no screen keeping it alive
     var state: PhoneState? { app }
     // shortcut: a tick for a task deleted meanwhile waits here until the app quits; a handful at most.
     private var ticks: [String: Bool] = [:]  // ticks for tasks not read from Reminders yet (the app was woken in the background)
     private var watching: AnyCancellable?
 
     func start(_ app: PhoneState) {
-        guard !app.sample, WCSession.isSupported() else { return }
-        self.app = app
+        guard !app.sample else { return }
+        self.app = app  // also the background drive re-check's, on an iPad with no watch
+        guard WCSession.isSupported() else { return }
         watching = app.store.$todos.sink { [weak self] _ in DispatchQueue.main.async { self?.applyTicks() } }  // after each Reminders read
         WCSession.default.delegate = self
         WCSession.default.activate()
@@ -25,16 +26,26 @@ final class WatchLink: NSObject, WCSessionDelegate {
     /// The drive times just asked, to the watch by trip key (its event ids differ from the phone's), so its face shows them
     /// with neither app open. The newest set always waits for the watch app; a face with a Dateline piece is woken
     /// only when a minute changed (iOS allows about 50 a day).
-    private var sent: [String: Double] = [:]
-    func sendDrive(_ m: [String: Int], items: [Item], trips: Trips) {
+    /// A trip not asked this round (a fresh background launch knows none yet) keeps the answer sent before.
+    private var waiting: (items: [Item], answers: [String: [Double]])?
+    func sendDrive(items: [Item], trips: Trips) {
+        guard app != nil, WCSession.isSupported() else { return }
+        var answers: [String: [Double]] = [:]
+        for it in items { if let k = it.tripKey, let c = trips.checked(it.id) { answers[k] = [Double(c.minutes ?? -1), c.basis.timeIntervalSince1970] } }
+        waiting = (items, answers)
+        sendWaiting()
+    }
+    private func sendWaiting() {
         let s = WCSession.default
-        guard app != nil, s.activationState == .activated, s.isPaired, s.isWatchAppInstalled else { return }
-        var out: [String: [Double]] = [:]
-        for it in items { if let k = it.tripKey, let v = m[it.id], let at = trips.checked(it.id) { out[k] = [Double(v), at.timeIntervalSince1970] } }
+        guard let w = waiting, s.activationState == .activated else { return }  // a quiet launch: sent once the link is up
+        waiting = nil
+        let (items, answers) = w
+        guard s.isPaired, s.isWatchAppInstalled else { return }
+        let before = s.applicationContext["drive"] as? [String: [Double]] ?? [:]
+        let keys = Set(items.compactMap(\.tripKey))
+        let out = before.filter { keys.contains($0.key) }.merging(answers) { $1 }
         try? s.updateApplicationContext(["drive": out])
-        let minutes = out.mapValues { $0[0] }
-        guard minutes != sent else { return }
-        sent = minutes
+        guard out.mapValues({ $0[0] }) != before.mapValues({ $0[0] }) else { return }
         if s.isComplicationEnabled, s.remainingComplicationUserInfoTransfers > 0 { s.transferCurrentComplicationUserInfo(["drive": out]) }
     }
 
@@ -67,7 +78,7 @@ final class WatchLink: NSObject, WCSessionDelegate {
         Task { @MainActor in replyHandler(handle(m).map { ["error": $0] } ?? [:]) }
     }
     nonisolated func session(_ s: WCSession, didReceiveUserInfo u: [String: Any]) { Task { @MainActor in _ = handle(u) } }
-    nonisolated func session(_ s: WCSession, activationDidCompleteWith st: WCSessionActivationState, error: Error?) {}
+    nonisolated func session(_ s: WCSession, activationDidCompleteWith st: WCSessionActivationState, error: Error?) { Task { @MainActor in sendWaiting() } }
     nonisolated func sessionDidBecomeInactive(_ s: WCSession) {}
     nonisolated func sessionDidDeactivate(_ s: WCSession) { s.activate() }  // a new watch was paired
 }
@@ -95,7 +106,13 @@ final class WatchLink: NSObject, WCSessionDelegate {
 
     static func run() async {
         guard let app = WatchLink.shared.state else { return }
-        app.store.refreshSoon()  // a quiet launch has not read the coming events yet
+        // A quiet launch is still asking whether calendars are allowed (up to 10 seconds), and a round started before may still
+        // be waiting on Apple Maps (up to 20 more): this one would be skipped, so it waits for it.
+        for _ in 0..<20 where app.store.access == .unknown { try? await Task.sleep(for: .milliseconds(500)) }
+        if app.store.access == .unknown { return schedule([]) }  // try again later
+        guard app.store.access == .granted else { return }  // calendars off: nothing to plan, no more wakes
+        for _ in 0..<40 where app.travelBusy { try? await Task.sleep(for: .milliseconds(500)) }
+        app.store.refreshSoon()  // the coming events, read now rather than when the launch's own read finishes
         await app.planTravelNow()
     }
 

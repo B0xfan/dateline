@@ -367,13 +367,14 @@ final class PhoneState: ObservableObject {
     func planTravelNow() async {
         guard store.access == .granted else { return }  // the pictures keep their made-up 25 minutes
         let all = store.soon.filter { !store.hidden.contains($0.calendarID) }, list = tripList(all, now: Date())
+        DriveRefresh.schedule(list)  // first: iOS may end a background wake before Apple Maps has answered
         let again = await trips.run(list, all: all, store: store) { m in
             if self.drive != m { self.drive = m }
-            WatchLink.shared.sendDrive(m, items: list, trips: self.trips)
+            WatchLink.shared.sendDrive(items: list, trips: self.trips)
         }
-        DriveRefresh.schedule(list)
         if again { await planTravelNow() }
     }
+    var travelBusy: Bool { trips.busy }
 
     /// A saved change to an event (drag, stretch, edit): Undo puts `old` back.
     @discardableResult

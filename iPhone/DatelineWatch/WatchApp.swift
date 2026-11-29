@@ -14,6 +14,7 @@ final class WatchDelegate: NSObject, WKApplicationDelegate {
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-demo") { return }  // the cloud pictures never link to a phone
         #endif
+        Shared.group?.removeObject(forKey: "drive")  // the old single set, before the iPhone's joined it
         Phone.shared.start()
     }
 }
@@ -94,7 +95,9 @@ final class WatchState: ObservableObject {
         Here.shared.refresh()
         let soon = tripList(store.between(now, now.addingTimeInterval(86400)), now: now)
         Task { _ = await trips.run(soon, all: soon, store: store, alerts: false) { m in
-            Shared.save(own: m.reduce(into: [:]) { o, e in if let at = self.trips.checked(e.key) { o[e.key] = [Double(e.value), at.timeIntervalSince1970] } })
+            Shared.save(own: soon.reduce(into: [:]) { o, it in
+                if let c = self.trips.checked(it.id) { o[it.id] = [Double(c.minutes ?? -1), c.basis.timeIntervalSince1970] }
+            })
             self.mergeDrive(reload: true)
         } }
     }
