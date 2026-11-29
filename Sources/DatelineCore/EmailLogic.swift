@@ -178,28 +178,43 @@ public struct Draft: Codable, Equatable {
 // Email wording made readable for the add box's reader: "Mon, Nov 9, 2026 6:10 AM" -> "mon nov 9 6:10am", "around 7" -> "at 7" (a bare hour counts as a time only after "at").
 // The year is dropped; makeDraft keeps the AI's date when only the year differs.
 public func tidyWhen(_ s: String) -> String {
-    var t = " " + s.lowercased().replacingOccurrences(of: "[,.;]", with: " ", options: .regularExpression) + " "
+    var t = " " + s.lowercased().replacingOccurrences(of: "[,.;()]", with: " ", options: .regularExpression) + " "
     t = t.replacingOccurrences(of: "(\\d)\\s*(a|p)\\s*m\\b", with: "$1$2m", options: .regularExpression)
     t = t.replacingOccurrences(of: "\\s(around|about|approximately|approx|roughly|by|starting)\\s", with: " at ", options: .regularExpression)
     t = t.replacingOccurrences(of: "\\s(19|20)\\d\\d\\s", with: " ", options: .regularExpression)
+    t = t.replacingOccurrences(of: "(\\d/\\d{1,2})/(19|20)?\\d\\d\\b", with: "$1", options: .regularExpression)  // "12/12/2026": the reader knows "12/12"
     return t.split(separator: " ").joined(separator: " ")
 }
 
 // The AI's answer turned into a draft. Pure, so the self-check covers it without the AI.
-public func makeDraft(found: Bool, title: String, when: String = "", sent: Date = Date(), start: String, end: String, place: String, notes: String, quotes: [String], unsure: [String], subject: String) -> Draft {
+// Words that name a day, not only a time (tidied: lowercase, no years).
+let dayWords = "\\b(today|tonight|tomorrow|next|week|days?|mon(day)?|tues?(day)?|wed(nesday)?|thu(rs?)?(day)?|fri(day)?|sat(urday)?|sun(day)?|jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|may|june?|july?|aug(ust)?|sept?(ember)?|oct(ober)?|nov(ember)?|dec(ember)?)\\b|\\d/\\d"  // whole words: "marina" or "sunset" names no day
+
+public func makeDraft(found: Bool, title: String, when: String = "", sent: Date = Date(), start: String, end: String, place: String, notes: String, quotes: [String], unsure: [String], subject: String, body: String = "") -> Draft {
     var d = Draft(title: plain(title), place: plain(place), notes: String(notes.prefix(1000)), quotes: quotes.filter { $0.count >= 3 })
     d.unsure = unsure.map { $0.lowercased() }.filter { ["title", "when", "place"].contains($0) }
+    let confirmed = "^(your\\s+)?(reservation|booking)\\s+(is\\s+)?confirmed\\s*(for\\s+|:\\s*)?"
+    let bare = plain(subject.replacingOccurrences(of: "^((re|fwd?|fw)\\s*:\\s*)+", with: "", options: [.regularExpression, .caseInsensitive]))
     if d.title.isEmpty {
-        d.title = plain(subject.replacingOccurrences(of: "^((re|fwd?|fw)\\s*:\\s*)+", with: "", options: [.regularExpression, .caseInsensitive]))
+        d.title = bare
         d.unsure.append("title")
+    } else if d.title.range(of: "^(check[- ]?in|check[- ]?out|pick[- ]?up|drop[- ]?off|arrival|departure|reservation|booking|confirmation)$", options: [.regularExpression, .caseInsensitive]) != nil {
+        // One step of a booking ("Check-in", "Pick-up") doesn't name it; the subject, less "Reservation confirmed for", usually does.
+        let t = bare.replacingOccurrences(of: confirmed, with: "", options: [.regularExpression, .caseInsensitive])
+        if !t.isEmpty { d.title = t.prefix(1).uppercased() + t.dropFirst(); d.unsure.append("title") }
+    } else if let r = d.title.range(of: confirmed, options: [.regularExpression, .caseInsensitive]), r.upperBound < d.title.endIndex {
+        let t = d.title[r.upperBound...]; d.title = t.prefix(1).uppercased() + t.dropFirst()  // "Reservation confirmed for Casa Mar" -> "Casa Mar"
     }
     // The AI is poor at "this Saturday", so the date words it copied are read by the add box's own reader, from the day the email was sent; its own date is the fallback.
+    let sale = looksLikeSale(subject + "\n" + body), found = found && !sale
     let w = parseSentence(tidyWhen(when), now: sent), iso = assistantDate(start)
     // Same month and day as the AI: the words only dropped its time or its year (tidyWhen drops years), so the AI's date stays.
     let md = { cal.dateComponents([.month, .day], from: $0) }
-    // Words with only a time ("at 7pm") land on the sent day; then the AI's day stays too.
-    let noDay = cal.isDate(w.start, inSameDayAs: sent) && tidyWhen(when).range(of: "\\b(today|tonight|mon|tue|wed|thu|fri|sat|sun|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)|\\d/\\d", options: .regularExpression) == nil
-    let aiKeeps = iso.map { noDay || md($0) == md(w.start) && (w.allDay || !cal.isDate($0, equalTo: w.start, toGranularity: .year)) } ?? false
+    // Words with only a time ("at 7pm", "07:00 AM") say nothing about the day, even when the reader moved a past time to tomorrow; then the AI's day stays too.
+    let noDay = tidyWhen(when).range(of: dayWords, options: .regularExpression) == nil
+    // "05/12" is read month first; a Costa Rican email means day first, and the AI read it so: its date stays.
+    let swapped = { (a: Date) in let x = md(a), y = md(w.start); return x.month == y.day && x.day == y.month }
+    let aiKeeps = iso.map { noDay || swapped($0) || md($0) == md(w.start) && (w.allDay || !cal.isDate($0, equalTo: w.start, toGranularity: .year)) } ?? false
     if found, w.dateGiven, iso != w.start, !aiKeeps {
         d.start = w.start; d.allDay = w.allDay
         d.end = w.lengthGiven ? w.end : w.allDay ? addDays(w.start, 1) : w.start.addingTimeInterval(3600)
@@ -212,20 +227,90 @@ public func makeDraft(found: Bool, title: String, when: String = "", sent: Date 
             if !d.allDay { d.whenNote = "No end time in the email; 1 hour guessed."; d.unsure.append("when") }
         }
     } else {
-        d.whenNote = "Couldn't find a date in the email. Pick one."; d.unsure.append("when")
+        d.whenNote = sale ? "This looks like a sale or newsletter, not an event." : "Couldn't find a date in the email. Pick one."; d.unsure.append("when")
     }
+    // A stay (it has a check-out line) or a rental starts at its check-in or pick-up line; the AI sometimes takes the check-out day.
+    // A flight's "Check-in opens Thursday" or "Pick up your tickets on Dec 10" is neither, so it moves nothing.
+    let label = [labeledDate(body, "check[- ]?out", sent: sent) != nil ? "check[- ]?in" : nil, isRental(body, sent: sent) ? "pick[- ]?up" : nil].compactMap { $0 }.joined(separator: "|")
+    if !label.isEmpty, let s = d.start, !d.allDay, var ci = labeledDate(body, label, sent: sent, ok: { abs($0.timeIntervalSince(s)) < 30 * 86400 }), ci != s {
+        if cal.startOfDay(for: ci) == ci { ci = cal.date(byAdding: .second, value: Int(s.timeIntervalSince(cal.startOfDay(for: s))), to: ci)! }  // only a day: the AI's time stays
+        let length = (d.end ?? s).timeIntervalSince(s), guessed = d.whenNote.hasPrefix("No end time")
+        d.start = ci
+        if guessed || (d.end ?? ci) <= ci {  // a guessed end moves with the start
+            d.end = ci.addingTimeInterval(length > 0 && length < 86400 ? length : 3600)
+            d.whenNote = "No end time in the email; 1 hour guessed."; d.unsure.append("when")
+        }
+    }
+    // The AI often leaves out a stay's check-out or an event's length; the email's own words give it, then the hour isn't a guess.
+    if d.whenNote.hasPrefix("No end time"), let s = d.start, let e = endFromBody(body, start: s, sent: sent) {
+        d.end = e; d.whenNote = ""
+        if !unsure.contains(where: { $0.lowercased() == "when" }) { d.unsure.removeAll { $0 == "when" } }
+    }
+    if d.start != nil, let c = bookingCode(body), !d.notes.contains(c) { d.notes = "Confirmation: \(c)" + (d.notes.isEmpty ? "" : "\n" + d.notes) }  // the number first, where it's seen
     d.unsure = Array(Set(d.unsure)).sorted()
     return d
+}
+
+// The first date written after a label: on its line ("Check-out: Monday, December 21, 2026 (by 11:00 AM)") or, when the line is a table
+// heading ("Check-in       Checkout"), in that column of the next two lines. `ok` skips dates that can't be the one wanted.
+public func labeledDate(_ body: String, _ label: String, sent: Date, ok: (Date) -> Bool = { _ in true }) -> Date? {
+    let lines = body.components(separatedBy: .newlines)
+    for (i, line) in lines.enumerated() {
+        // A label opens its line ("Check-out: ...") or sits in a table heading that does; "pick up your tickets on Dec 10" in a sentence is no label.
+        guard line.range(of: "^\\s*(check|pick|drop|return)", options: [.regularExpression, .caseInsensitive]) != nil,
+              let r = line.range(of: label, options: [.regularExpression, .caseInsensitive]) else { continue }
+        let rest = String(line[r.upperBound...])
+        var words = tidyWhen(rest), w = parseSentence(words, now: sent)
+        // Only a real table heading (nothing after the label but another heading 2+ spaces on) reads the column below it.
+        if words.range(of: dayWords, options: .regularExpression) == nil, rest.range(of: "^\\s*:?\\s*$|^\\s{2,}\\S", options: .regularExpression) != nil {
+            let col = line.distance(from: line.startIndex, to: r.lowerBound)
+            let next = line[r.upperBound...].firstMatch(of: #/\s{2,}\S/#).map { line.distance(from: line.startIndex, to: $0.range.upperBound) - 1 }  // where the next heading starts
+            let cell = { (l: String) in String(l.dropFirst(col).prefix(next.map { $0 - col } ?? l.count)) }
+            words = tidyWhen(lines[(i + 1)..<min(i + 3, lines.count)].map(cell).joined(separator: " ")); w = parseSentence(words, now: sent)
+        }
+        // A time with no day ("Check-in closes 5:00 AM") says nothing about the date.
+        if w.dateGiven, words.range(of: dayWords, options: .regularExpression) != nil, ok(w.start) { return w.start }
+    }
+    return nil
+}
+
+// The end an email gives in plain words: a stay's check-out, a rental car's return, or a length ("The concert lasts about an hour and a half").
+public func endFromBody(_ body: String, start: Date, sent: Date) -> Date? {
+    // Return and drop-off end a rental, never a round-trip flight or shuttle.
+    if let e = labeledDate(body, isRental(body, sent: sent) ? "check[- ]?out|\\breturn\\b|drop[- ]?off" : "check[- ]?out", sent: sent, ok: { $0 > start && $0 < addDays(start, 60) }) { return e }
+    if let m = body.firstMatch(of: #/(?i)\blasts?\s+(?:about\s+|around\s+|roughly\s+)?(an?|one|two|three|four|\d+)\s+(hour|minute)s?(\s+and\s+a\s+half)?/#) {
+        let n = ["a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4][m.1.lowercased()] ?? Int(m.1) ?? 1
+        let minutes = m.2.lowercased() == "hour" ? n * 60 + (m.3 == nil ? 0 : 30) : n
+        return start.addingTimeInterval(Double(minutes) * 60)
+    }
+    return nil
+}
+
+// A car rental: a pick-up line and rental words. shortcut: a shuttle email that says "vehicle" counts too; add a shuttle exclusion if one is misread.
+func isRental(_ body: String, sent: Date) -> Bool {
+    body.range(of: "\\b(rental|rent[- ]a[- ]car|alquiler|vehicle|veh[ií]culo|car hire)\\b", options: [.regularExpression, .caseInsensitive]) != nil
+        && labeledDate(body, "pick[- ]?up", sent: sent) != nil
+}
+
+// A shop's sale or newsletter: a discount or "sale ends", and nothing that books anything. Never added, whatever the AI thought.
+public func looksLikeSale(_ s: String) -> Bool {
+    s.range(of: "\\d+\\s?% off|\\bsale ends\\b|black friday|cyber monday|\\bshop now\\b", options: [.regularExpression, .caseInsensitive]) != nil
+        && s.range(of: "confirm|booking|reservation|reserva|ticket|itinerary|appointment|invit|rsvp|join us|register", options: [.regularExpression, .caseInsensitive]) == nil
+}
+
+// The booking, confirmation or order number as the email labels it ("Confirmation Number: K7Q2MR", "Your reservation number is CR-558913", "Número de reserva: TG-20931").
+public func bookingCode(_ body: String) -> String? {
+    body.firstMatch(of: #/\b(?i:confirmation|booking|reservation|reserva|order)(?:[ \t]+(?i:number|code|no\.?))?[ \t]*(?i:is)?[ \t]*#?[ \t]*(?::[ \t]*\n?[ \t]*)?(?!\d{4}-\d\d-\d\d)((?=[A-Z-]*\d)[A-Z0-9][A-Z0-9-]{4,})\b/#).map { String($0.1) }  // shortcut: a code of letters only (rare) is missed, so "RESERVATION CONFIRMED" is never one; widen if real emails need it
 }
 
 #if canImport(FoundationModels) && !os(watchOS)  // no on-device AI on the watch
 @available(macOS 26, iOS 26, *)
 @Generable struct EmailGuess {
     @Guide(description: "true only if the email is about one event, appointment, booking, flight, reservation or meeting that has a date. Ads, newsletters and sales are false") var found: Bool
-    @Guide(description: "A short event title, like 'Dinner at Pangas', 'Flight SJO to MIA' or 'Dentist'") var title: String
+    @Guide(description: "A short event title, like 'Dinner at Pangas', 'Flight SJO to MIA', 'Stay at Hotel Punta Islita', 'Car rental from Adobe' or 'Dentist'. Name the whole booking, never one step of it like 'Check-in' or 'Pick-up'") var title: String
     @Guide(description: "The date and time words exactly as the email writes them, like 'this Saturday around 7' or 'Nov 9, 2026 6:10 AM'. Empty if there is no date") var when: String
     @Guide(description: "When it starts, local time, as yyyy-MM-ddTHH:mm, or yyyy-MM-dd when there is no time. Empty if there is no date") var start: String
-    @Guide(description: "When it ends in the same form, or empty if the email gives no end") var end: String
+    @Guide(description: "When it ends in the same form: the end time, worked out from a length the email gives ('about an hour and a half'), or the check-out or return time for a hotel, rental home or rental car. Empty if the email gives no end") var end: String
     @Guide(description: "Where it happens: the venue and town, or an airport. Empty if none") var place: String
     @Guide(description: "One or two short lines worth keeping: booking or confirmation number, who is coming, what to bring. No greetings") var notes: String
     @Guide(description: "Exact words copied from the email that gave the title, the date, the time and the place") var quotes: [String]
@@ -258,7 +343,7 @@ public func steering(_ m: Mail) -> Bool {
             + "EMAIL START\nFrom: \(m.from)\nSubject: \(m.subject)\n\n\(m.body.prefix(6000))\nEMAIL END"
         do {
             let g = try await s.respond(to: prompt, generating: EmailGuess.self).content
-            return makeDraft(found: g.found, title: g.title, when: g.when, sent: m.date ?? now, start: g.start, end: g.end, place: g.place, notes: g.notes, quotes: g.quotes, unsure: g.unsure, subject: m.subject)
+            return makeDraft(found: g.found, title: g.title, when: g.when, sent: m.date ?? now, start: g.start, end: g.end, place: g.place, notes: g.notes, quotes: g.quotes, unsure: g.unsure, subject: m.subject, body: m.body)
         } catch { off.problem = "Apple's built-in AI couldn't read this email."; return off }
     }
     #endif

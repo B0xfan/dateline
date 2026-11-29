@@ -222,10 +222,10 @@ struct EmailReview: View {
     init(app: AppState, p: Pending) {
         self.app = app; self.p = p
         let dr = p.draft ?? Draft()
-        let s = dr.start ?? cal.date(byAdding: .hour, value: 9, to: addDays(cal.startOfDay(for: sampleToday ?? Date()), 1))!
+        let (s, e) = reviewTimes(dr)
         _d = State(initialValue: dr)
         _start = State(initialValue: s)
-        _end = State(initialValue: dr.allDay ? addDays(dr.end ?? addDays(s, 1), -1) : dr.end ?? s.addingTimeInterval(3600))  // all day: the last day, as the picker shows it
+        _end = State(initialValue: e)
         _calID = State(initialValue: app.calendar(for: Parsed(start: s, end: s), pick: nil).0?.id ?? "")
     }
 
@@ -303,16 +303,55 @@ struct EmailReview: View {
     }
 
     func addEvent() {
-        var p = Parsed(start: start, end: d.allDay ? addDays(cal.startOfDay(for: end), 1) : end > start ? end : start.addingTimeInterval(3600))
-        if d.allDay { p.start = cal.startOfDay(for: start) }
-        p.title = plain(d.title); p.place = plain(d.place); p.allDay = d.allDay
-        let email = invite ? "" : "From the email \"\(self.p.mail.subject)\" (\(self.p.mail.from)):\n\n\(self.p.mail.body.prefix(8000))"
-        p.notes = [d.notes.trimmingCharacters(in: .whitespacesAndNewlines), email].filter { !$0.isEmpty }.joined(separator: "\n\n")
-        guard app.add(p, calendar: app.store.calendar(calID)) != nil else { return }
+        guard app.add(reviewedEvent(d, start: start, end: end, mail: self.p.mail, invite: invite), calendar: app.store.calendar(calID)) != nil else { return }
         app.alsoOnUndo(app.emails.remove(self.p.id))
         app.panels.reviewing = nil
         app.panels.panelOpen = true
     }
+}
+
+// The review window's starting times: the draft's, or tomorrow 9 AM for an hour. All day: the end is the last day, as the picker shows it.
+func reviewTimes(_ dr: Draft) -> (Date, Date) {
+    let s = dr.start ?? cal.date(byAdding: .hour, value: 9, to: addDays(cal.startOfDay(for: sampleToday ?? Date()), 1))!
+    return (s, dr.allDay ? addDays(dr.end ?? addDays(s, 1), -1) : dr.end ?? s.addingTimeInterval(3600))
+}
+
+// The event "Add event" saves from the reviewed draft (shared with --email-add-check, so the check adds exactly what the button adds).
+func reviewedEvent(_ d: Draft, start: Date, end: Date, mail: Mail, invite: Bool) -> Parsed {
+    var p = Parsed(start: start, end: d.allDay ? addDays(cal.startOfDay(for: end), 1) : end > start ? end : start.addingTimeInterval(3600))
+    if d.allDay { p.start = cal.startOfDay(for: start) }
+    p.title = plain(d.title); p.place = plain(d.place); p.allDay = d.allDay
+    let email = invite ? "" : "From the email \"\(mail.subject)\" (\(mail.from)):\n\n\(mail.body.prefix(8000))"
+    p.notes = [d.notes.trimmingCharacters(in: .whitespacesAndNewlines), email].filter { !$0.isEmpty }.joined(separator: "\n\n")
+    return p
+}
+
+// --email-add-check <files>: each .eml or .ics read the way the email inbox reads it, then added untouched (as if Add event was pressed at once)
+// to made-up calendars. One JSON line per file. Never touches the real calendars, the email inbox folder or saved settings.
+@MainActor func emailAddCheck(_ paths: [String]) async -> Int32 {
+    let store = Store(sample: true), f = { (d: Date) in dateText(d, "yyyy-MM-dd HH:mm") }
+    var bad: Int32 = 0
+    for path in paths {
+        let url = URL(fileURLWithPath: path)
+        guard let data = try? Data(contentsOf: url) else { print("{\"file\":\"\(url.lastPathComponent)\",\"error\":\"unreadable\"}"); bad = 1; continue }
+        let isInvite = url.pathExtension.lowercased() == "ics"
+        var mail = Mail(), d = Draft()
+        if isInvite {
+            if let inv = readInvite(String(decoding: data, as: UTF8.self)) { (mail, d) = inv } else { d.problem = "no event in the invite" }
+        } else { mail = readMail(data); d = await readEvent(mail, now: Date()) }
+        var o: [String: Any] = ["file": url.lastPathComponent, "title": d.title, "place": d.place, "notes": d.notes, "allDay": d.allDay,
+                                "unsure": d.unsure, "whenNote": d.whenNote, "problem": d.problem, "start": d.start.map(f) ?? "", "end": d.end.map(f) ?? ""]
+        if d.start != nil, d.problem.isEmpty {
+            let (s, e) = reviewTimes(d)
+            switch store.add(reviewedEvent(d, start: s, end: e, mail: mail, invite: isInvite), calendarID: "personal") {
+            case .success(let it):
+                o["saved"] = ["title": it.title, "start": f(it.start), "end": f(it.end), "allDay": it.allDay, "place": it.place, "calendar": it.calendarID]
+            case .failure(let e): o["saveError"] = e.message; bad = 1
+            }
+        }
+        if let j = try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys]) { print(String(decoding: j, as: UTF8.self)) }
+    }
+    return bad
 }
 
 // MARK: checks
@@ -411,6 +450,51 @@ func emailSelftest(_ expect: (Bool, String) -> Void, at: (Int, Int, Int, Int, In
     expect(d.start == at(2027, 11, 9, 16, 0), "email: a date next year keeps its year")
     d = makeDraft(found: true, title: "Dinner", when: "at 7pm", sent: fri, start: "2026-11-14T19:00", end: "", place: "", notes: "", quotes: [], unsure: [], subject: "")
     expect(d.start == at(2026, 11, 14, 19, 0), "email: words with only a time keep the AI's day")
+    d = makeDraft(found: true, title: "Dentist", when: "Saturday 12/12/2026 at 10:00 AM", sent: fri, start: "2026-12-12T10:00", end: "", place: "", notes: "", quotes: [], unsure: [], subject: "")
+    expect(d.start == at(2026, 12, 12, 10, 0), "email: '12/12/2026' with its year is read as Dec 12 (\(String(describing: d.start)))")
+    d = makeDraft(found: true, title: "Flight", when: "07:00 AM", sent: fri, start: "2026-12-12T07:00", end: "", place: "", notes: "", quotes: [], unsure: [], subject: "")
+    expect(d.start == at(2026, 12, 12, 7, 0), "email: a morning time already past on the sent day keeps the AI's day (\(String(describing: d.start)))")
+    let hotel = "Check-in: Friday, December 18, 2026 (from 3:00 PM)\nCheck-out: Monday, December 21, 2026 (by 11:00 AM)\nRoom: 1 King Bed"
+    d = makeDraft(found: true, title: "Stay", when: "Friday, December 18, 2026 (from 3:00 PM)", sent: fri, start: "2026-12-18T15:00", end: "", place: "", notes: "", quotes: [], unsure: [], subject: "", body: hotel)
+    expect(d.end == at(2026, 12, 21, 11, 0) && d.unsure.isEmpty && d.whenNote.isEmpty, "email: a hotel's check-out line ends the stay (\(String(describing: d.end)))")
+    let table = "Check-in                    Checkout\nSat, Jan 23, 2027           Sat, Jan 30, 2027\n3:00 PM                     11:00 AM\n"
+    expect(endFromBody(table, start: at(2027, 1, 23, 15, 0), sent: fri) == at(2027, 1, 30, 11, 0), "email: a Check-in / Checkout table ends the stay at check-out")
+    expect(endFromBody("The concert lasts about an hour and a half.", start: at(2026, 12, 16, 17, 0), sent: fri) == at(2026, 12, 16, 18, 30), "email: 'lasts about an hour and a half' sets the end")
+    expect(endFromBody("Thanks for your checkout! Items ship soon.", start: at(2026, 12, 16, 17, 0), sent: fri) == nil, "email: a shop's 'checkout' with no date sets no end")
+    expect(endFromBody("Pick-up: Saturday 12/12/2026 at 10:00 AM\nReturn: Wednesday 12/16/2026 at 9:00 AM, same location\nVehicle: Toyota Rush", start: at(2026, 12, 12, 10, 0), sent: fri) == at(2026, 12, 16, 9, 0), "email: a rental car's return line ends it")
+    d = makeDraft(found: true, title: "Check-in", start: "2027-01-23T15:00", end: "2027-01-30T11:00", place: "", notes: "", quotes: [], unsure: [], subject: "Fwd: Reservation confirmed for Casa Mar in Nosara")
+    expect(d.title == "Casa Mar in Nosara" && d.unsure == ["title"], "email: a one-step title like 'Check-in' gives way to the subject (\(d.title))")
+    expect(makeDraft(found: true, title: "Reservation confirmed for Casa Mar", start: "2027-01-23", end: "", place: "", notes: "", quotes: [], unsure: [], subject: "").title == "Casa Mar", "email: 'Reservation confirmed for' is trimmed off a title")
+    d = makeDraft(found: true, title: "Stay", when: "", sent: fri, start: "2026-12-21T15:00", end: "", place: "", notes: "", quotes: [], unsure: [], subject: "", body: hotel)
+    expect(d.start == at(2026, 12, 18, 15, 0) && d.end == at(2026, 12, 21, 11, 0), "email: a stay starts at its check-in line, even when the AI took the check-out day (\(String(describing: d.start)) \(String(describing: d.end)))")
+    d = makeDraft(found: true, title: "Flight", when: "", sent: fri, start: "2026-12-12T07:00", end: "2026-12-12T09:23", place: "", notes: "", quotes: [], unsure: [], subject: "", body: "Check-in closes 6:00 AM\nConfirmation Number:\nK7Q2MR")
+    expect(d.start == at(2026, 12, 12, 7, 0) && d.notes == "Confirmation: K7Q2MR", "email: a check-in time with no day leaves the date; the booking number goes first in the notes (\(d.notes))")
+    expect(bookingCode("Your reservation number is CR-558913.") == "CR-558913" && bookingCode("Número de reserva: TG-20931") == "TG-20931" && bookingCode("Confirmation #: 104829") == "104829" && bookingCode("Reservation confirmed for Casa Mar") == nil, "email: booking numbers as emails label them")
+    expect(endFromBody("Check-in                    Checkout\nSat, Jan 23, 2027           Sat, Jan 30, 2027\n3:00 PM                     11:00 AM\n", start: at(2027, 1, 22, 15, 0), sent: fri) == at(2027, 1, 30, 11, 0), "email: the Checkout column is read, not the Check-in one beside it")
+    d = makeDraft(found: true, title: "Sale ends", when: "Monday, November 30 at midnight", sent: fri, start: "2026-11-30T00:00", end: "", place: "", notes: "", quotes: [], unsure: [], subject: "Black Friday weekend: 40% off all boards", body: "Take 40% off every surfboard. Sale ends Monday.")
+    expect(d.start == nil, "email: a shop's sale is never added, whatever the AI thought")
+    expect(!looksLikeSale("Your tickets for Sunset Sessions. Members get 10% off drinks."), "email: a ticket email with a discount is still an event")
+    d = makeDraft(found: true, title: "Cena", when: "05/12/2026 a las 7:00 PM", sent: fri, start: "2026-12-05T19:00", end: "", place: "", notes: "", quotes: [], unsure: [], subject: "")
+    expect(d.start == at(2026, 12, 5, 19, 0), "email: a day-first date the AI read as Dec 5 stays Dec 5 (\(String(describing: d.start)))")
+    d = makeDraft(found: true, title: "Concert", when: "", sent: fri, start: "2026-12-16T17:00", end: "", place: "", notes: "", quotes: [], unsure: [], subject: "", body: "Please pick up your tickets at the box office on Dec 10.")
+    expect(d.start == at(2026, 12, 16, 17, 0), "email: 'pick up' in a sentence doesn't move the event")
+    expect(endFromBody("Depart: Fri Jan 8, 2027 1:25 PM\nReturn: Fri Jan 15, 2027 9:00 AM", start: at(2027, 1, 8, 13, 25), sent: fri) == nil, "email: a round trip's return flight doesn't end the outbound one")
+    expect(bookingCode("RESERVATION CONFIRMED\nSee you soon") == nil, "email: a capital-letter heading is no booking number")
+    d = makeDraft(found: true, title: "Flight", when: "", sent: fri, start: "2026-12-12T07:00", end: "2026-12-12T09:23", place: "", notes: "", quotes: [], unsure: [], subject: "", body: "Check in online from Thursday 10 Dec 14:00")
+    expect(d.start == at(2026, 12, 12, 7, 0), "email: a flight's online check-in line doesn't move the flight (\(String(describing: d.start)))")
+    d = makeDraft(found: true, title: "Concert", when: "", sent: fri, start: "2026-12-16T17:00", end: "", place: "", notes: "", quotes: [], unsure: [], subject: "", body: "Pick up your tickets at the box office on Dec 10.")
+    expect(d.start == at(2026, 12, 16, 17, 0), "email: a 'Pick up your tickets' line doesn't move the event")
+    expect(endFromBody("Pick-up: Saturday 12/12/2026 at 10:00 AM\nReturn: Saturday 12/19/2026 at 2:00 PM", start: at(2026, 12, 12, 10, 0), sent: fri) == nil, "email: a round-trip shuttle's return doesn't end the pick-up")
+    d = makeDraft(found: true, title: "Stay", when: "", sent: fri, start: "2026-12-21T15:00", end: "", place: "", notes: "", quotes: [], unsure: [], subject: "", body: "Check-in: Friday, December 18, 2026\nCheck-out: Friday, December 18, 2026")
+    expect(d.start == at(2026, 12, 18, 15, 0) && d.end == at(2026, 12, 18, 16, 0) && d.unsure.contains("when"), "email: a guessed end moves with the check-in start (\(String(describing: d.end)))")
+    expect(labeledDate("Check-in: 3:00 PM\nCheck-out: 11:00 AM\nArrival: Saturday, Dec 19", "check[- ]?in", sent: fri) == nil, "email: a check-in line with only a time doesn't read the lines below")
+    expect(labeledDate("Check-in: 3:00 PM at the Marina office", "check[- ]?in", sent: fri) == nil, "email: 'Marina' names no month")
+    expect(endFromBody("The drive takes 20 minutes from Tamarindo.", start: at(2026, 12, 16, 17, 0), sent: fri) == nil, "email: a drive's length isn't the event's")
+    expect(bookingCode("Reservation\n2026-12-12 7:00 PM\nTable for 4") == nil && bookingCode("Border crossing 12345A") == nil, "email: a date or a word like 'border' is no booking number")
+    d = makeDraft(found: true, title: "Cena", when: "05/12/2026 a las 7:00 PM", sent: at(2026, 2, 10, 9, 0), start: "2026-12-05T19:00", end: "", place: "", notes: "", quotes: [], unsure: [], subject: "")
+    expect(d.start == at(2026, 12, 5, 19, 0), "email: a day-first date in the same year stays the AI's (\(String(describing: d.start)))")
+    d = makeDraft(found: true, title: "Sale", when: "Monday", sent: fri, start: "2026-11-30T00:00", end: "", place: "", notes: "", quotes: [], unsure: [], subject: "40% off everything", body: "Shop now")
+    expect(d.whenNote.contains("sale"), "email: a sale says so instead of 'no date'")
     let nested = "Subject: x\nContent-Type: multipart/mixed; boundary=\"P1\"\n\n--P1\nContent-Type: multipart/alternative; boundary=\"P1_alt\"\n\n--P1_alt\nContent-Type: text/plain\n\nDentist Tue 3pm\n--P1_alt\nContent-Type: text/html\n\n<p>Dentist Tue 3pm</p>\n--P1_alt--\n--P1--\nbye\n"
     expect(readMail(Data(nested.utf8)).body == "Dentist Tue 3pm", "email: a boundary that starts like another one (\(readMail(Data(nested.utf8)).body))")
     expect(!steering(Mail(body: "Welcome! You are an assistant manager from Monday")), "email: normal wording isn't flagged")

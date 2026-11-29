@@ -2,6 +2,7 @@
 //   --sample            the app on made-up calendars, without asking for calendar access
 //   --selftest          pure logic checks, no calendar access
 //   --email-check <file.eml>  reads one email with Apple's on-device AI and prints the event it found
+//   --email-add-check <files>  reads each .eml/.ics as the email inbox does and adds it to made-up calendars; one JSON line each, saves nothing
 //   --assistant         started by Claude: passes its messages to the running app (Settings, Assistant)
 //   --accounts-check <address>   the iCloud account code against scripts/caldav-standin.py (no settings, no passwords saved)
 //   --a4-check <folder>  reads and edits every A4 task note in a COPY of the tasks folder (it changes the files it is given)
@@ -31,6 +32,10 @@ if let i = args.firstIndex(of: "--email-check"), i + 1 < args.count {  // reads 
         print(m.subject, "|", d.title, "|", d.start.map { dateText($0, "EEE MMM d h:mm a") } ?? "no date", "to", d.end.map { dateText($0, "EEE MMM d h:mm a") } ?? "-", "|", d.place, "|", d.notes, "| unsure:", d.unsure, d.whenNote, d.problem, "| quotes:", d.quotes)
         exit(0)
     }
+    dispatchMain()
+}
+if let i = args.firstIndex(of: "--email-add-check"), i + 1 < args.count {
+    Task { @MainActor in exit(await emailAddCheck(Array(args[(i + 1)...]))) }
     dispatchMain()
 }
 if let i = args.firstIndex(of: "--accounts-check"), i + 1 < args.count {
