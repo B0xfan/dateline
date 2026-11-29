@@ -30,7 +30,10 @@ public final class Here: NSObject, ObservableObject, CLLocationManagerDelegate {
     public static let shared = Here()
     @Published public var spot: Geo? = (UserDefaults.standard.array(forKey: "lastSpot") as? [Double]).flatMap { $0.count == 2 ? Geo(lat: $0[0], lon: $0[1]) : nil }
     /// When `spot` was found (distantPast for one saved before this was kept).
-    public var spotAt: Date { UserDefaults.standard.object(forKey: "lastSpotAt") as? Date ?? .distantPast }
+    public var spotAt: Date {
+        if let d = UserDefaults.standard.object(forKey: "lastSpotAt") as? Date { return d }
+        let d = Date(); UserDefaults.standard.set(d, forKey: "lastSpotAt"); return d  // a spot saved before this was kept counts from now
+    }
     private var manager: CLLocationManager?
 
     public func start() {
@@ -172,6 +175,10 @@ public final class Trips {
             let stale = c == nil || c!.start != it.start || c!.geo != geo || c!.origin.location.distance(from: origin.location) > 1000
                 || now.timeIntervalSince(c!.at) > 6 * 3600
                 || (it.start.timeIntervalSince(now) < 3600 && c!.at < it.start.addingTimeInterval(-3600))  // again in the last hour, for traffic
+            // Same spot (within 1 km) found again since: the answer still holds and is as current as that spot.
+            if !stale, here, let c, Here.shared.spotAt > c.basis {
+                checks[it.id] = Check(minutes: c.minutes, at: c.at, start: c.start, geo: c.geo, origin: c.origin, basis: min(now, Here.shared.spotAt))
+            }
             guard stale else { continue }
             asks += 1
             let r = MKDirections.Request()

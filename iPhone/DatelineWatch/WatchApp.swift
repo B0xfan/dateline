@@ -14,7 +14,7 @@ final class WatchDelegate: NSObject, WKApplicationDelegate {
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-demo") { return }  // the cloud pictures never link to a phone
         #endif
-        Shared.group?.removeObject(forKey: "drive")  // the old single set, before the iPhone's joined it
+        Shared.group?.removeObject(forKey: "drive")  // shortcut: the old single set (before 2026-11-29); a no-op after, delete in 2027
         Phone.shared.start()
     }
 }

@@ -28,6 +28,7 @@ final class WatchLink: NSObject, WCSessionDelegate {
     /// only when a minute changed (iOS allows about 50 a day).
     /// A trip not asked this round (a fresh background launch knows none yet) keeps the answer sent before.
     private var waiting: (items: [Item], answers: [String: [Double]])?
+    var sending: Bool { waiting != nil }
     func sendDrive(items: [Item], trips: Trips) {
         guard app != nil, WCSession.isSupported() else { return }
         var answers: [String: [Double]] = [:]
@@ -43,9 +44,9 @@ final class WatchLink: NSObject, WCSessionDelegate {
         guard s.isPaired, s.isWatchAppInstalled else { return }
         let before = s.applicationContext["drive"] as? [String: [Double]] ?? [:]
         let keys = Set(items.compactMap(\.tripKey))
-        let out = before.filter { keys.contains($0.key) }.merging(answers) { $1 }
+        let kept = before.filter { keys.contains($0.key) }, out = kept.merging(answers) { $1 }
         try? s.updateApplicationContext(["drive": out])
-        guard out.mapValues({ $0[0] }) != before.mapValues({ $0[0] }) else { return }
+        guard out.mapValues({ $0[0] }) != kept.mapValues({ $0[0] }) else { return }  // a trip that ended is no reason to wake the face
         if s.isComplicationEnabled, s.remainingComplicationUserInfoTransfers > 0 { s.transferCurrentComplicationUserInfo(["drive": out]) }
     }
 
@@ -90,8 +91,14 @@ final class WatchLink: NSObject, WCSessionDelegate {
 
     /// The next wake: 3 hours before the soonest trip, then inside its last hour (the planner asks again there, for traffic).
     /// shortcut: iOS picks the real moment (often later, rarer on a phone that is seldom used); the leave alert itself is always planned.
-    static func schedule(_ trips: [Item], now: Date = Date()) {
-        let at = next(trips, now: now)
+    static func schedule(_ trips: [Item], now: Date = Date()) { book(next(trips, now: now)) }
+
+    /// Waits while `busy`, a quarter second at a time, at most `n` times.
+    private static func wait(_ n: Int, while busy: () -> Bool) async {
+        for _ in 0..<n where busy() && !Task.isCancelled { try? await Task.sleep(for: .milliseconds(250)) }
+    }
+
+    private static func book(_ at: Date) {
         BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: id)
         let r = BGAppRefreshTaskRequest(identifier: id)
         r.earliestBeginDate = at
@@ -106,14 +113,14 @@ final class WatchLink: NSObject, WCSessionDelegate {
 
     static func run() async {
         guard let app = WatchLink.shared.state else { return }
-        // A quiet launch is still asking whether calendars are allowed (up to 10 seconds), and a round started before may still
-        // be waiting on Apple Maps (up to 20 more): this one would be skipped, so it waits for it.
-        for _ in 0..<20 where app.store.access == .unknown { try? await Task.sleep(for: .milliseconds(500)) }
-        if app.store.access == .unknown { return schedule([]) }  // try again later
+        // iOS gives a wake about 30 seconds: up to 5 for the calendar permission answer a quiet launch is still waiting on,
+        // the round itself, then up to 15 for a round started before (it plans again with the newest events) and the send to the watch.
+        await wait(20) { app.store.access == .unknown }
+        if app.store.access == .unknown { return book(Date().addingTimeInterval(15 * 60)) }  // try again soon
         guard app.store.access == .granted else { return }  // calendars off: nothing to plan, no more wakes
-        for _ in 0..<40 where app.travelBusy { try? await Task.sleep(for: .milliseconds(500)) }
         app.store.refreshSoon()  // the coming events, read now rather than when the launch's own read finishes
         await app.planTravelNow()
+        await wait(60) { app.travelBusy || WatchLink.shared.sending }
     }
 
     #if DEBUG
