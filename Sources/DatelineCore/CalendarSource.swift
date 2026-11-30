@@ -144,7 +144,6 @@ public final class AppleCalendar: CalendarSource {
     // Name and birth date per contact, read once per run: Apple's Birthdays calendar only gives the contact's id.
     private nonisolated static let people = NSLock()
     private nonisolated(unsafe) static var born: [String: (name: String, date: DateComponents?)?] = [:]  // nil kept too: a contact not shared is not looked up again
-    private nonisolated(unsafe) static let contacts = CNContactStore()  // used only under the people lock
     private nonisolated static func forgetPeople() { people.lock(); born = [:]; people.unlock() }
     // Names and ages are read again only when a contact changes. Every calendar change (an iCloud sync sends many) used to
     // empty them, and the next read looked up each birthday's contact again on the main thread.
@@ -152,11 +151,16 @@ public final class AppleCalendar: CalendarSource {
     private nonisolated static func person(_ id: String) -> (name: String, date: DateComponents?)? {
         let st = CNContactStore.authorizationStatus(for: .contacts)  // the iPhone's "some contacts" answer still reads those
         guard st != .notDetermined, st != .denied, st != .restricted else { return nil }
-        people.lock(); defer { people.unlock() }
-        if let p = born[id] { return p }
+        _ = contactWatch
+        people.lock()
+        if let p = born[id] { people.unlock(); return p }
+        people.unlock()
+        // The Contacts read runs outside the people lock: it can post CNContactStoreDidChange on this same thread, and
+        // forgetPeople then takes the people lock. Holding it here froze the app for good (0.1.64, 2026-11-30).
+        // A fresh store per read (misses only): no shared store, so no second lock to deadlock on.
         let keys = [CNContactGivenNameKey, CNContactFamilyNameKey, CNContactBirthdayKey] as [CNKeyDescriptor]
-        let p = (try? contacts.unifiedContact(withIdentifier: id, keysToFetch: keys)).map { c in ([c.givenName, c.familyName].filter { !$0.isEmpty }.joined(separator: " "), c.birthday) }
-        born[id] = .some(p)
+        let p = (try? CNContactStore().unifiedContact(withIdentifier: id, keysToFetch: keys)).map { c in ([c.givenName, c.familyName].filter { !$0.isEmpty }.joined(separator: " "), c.birthday) }
+        people.lock(); born[id] = .some(p); people.unlock()
         return p
     }
     #endif
