@@ -121,11 +121,14 @@ public final class AppleCalendar: CalendarSource {
     public func eventsInBackground(from a: Date, to b: Date) async -> [Item] {
         let k = kept()
         if k.none { return [] }
+        nonisolated(unsafe) let store = ek
         let ids = k.cals.map { Set($0.map(\.calendarIdentifier)) }
+        // The shared store, read off the main thread as Apple suggests. A new store per read stopped answering a few minutes
+        // after launch (EventKit error 1013, every read from 6:22 AM on 2026-12-02), so the window lost its Apple Calendar events.
         return await Task.detached(priority: .utility) {
-            let own = EKEventStore()  // the main thread keeps using the shared one
-            let search = own.predicateForEvents(withStart: a, end: b, calendars: ids.map { ids in own.calendars(for: .event).filter { ids.contains($0.calendarIdentifier) } })
-            return own.events(matching: search).filter { $0.calendar != nil }.map(AppleCalendar.item)  // a calendar deleted during the read leaves none
+            let cals = ids.map { ids in store.calendars(for: .event).filter { ids.contains($0.calendarIdentifier) } }  // as they are now, not when asked
+            return store.events(matching: store.predicateForEvents(withStart: a, end: b, calendars: cals))
+                .compactMap { $0.calendar == nil ? nil : AppleCalendar.item($0) }  // a calendar deleted during the read leaves none
         }.value
     }
 

@@ -24,7 +24,16 @@ import SwiftUI
     let y = cal.dateInterval(of: .year, for: today)!
     time("Year view, whole year", addDays(y.start, -1), addDays(y.end, 2))
     time("Quick add past events, one year", addDays(today, -365), today)
-    return (try? out.write(toFile: path, atomically: true, encoding: .utf8)) == nil ? 1 : 0
+    // The window's two reads of the same days must agree (2026-12-02: the background one returned nothing). Only checks reads at launch.
+    func perCalendar(_ items: [Item]) -> [String: Set<String>] { Dictionary(grouping: items, by: \.calendarID).mapValues { Set($0.map(\.id)) } }
+    let a = addDays(today, -1), b = addDays(today, 9), sem = DispatchSemaphore(value: 0), deadline = Date().addingTimeInterval(60)
+    nonisolated(unsafe) var bg: [Item]? = nil
+    Task { bg = await source.eventsInBackground(from: a, to: b); sem.signal() }
+    while sem.wait(timeout: .now()) == .timedOut, Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+    let main = source.events(from: a, to: b)
+    let same = bg.map { perCalendar($0) == perCalendar(main) } ?? false
+    out += "Main read: \(main.count) events. Background read: " + (bg.map { "\($0.count) events, " + (same ? "same events" : "DIFFERENT events") } ?? "no answer in 60 s") + "\n"
+    return (try? out.write(toFile: path, atomically: true, encoding: .utf8)) == nil ? 1 : same ? 0 : 3
 }
 
 // --timing-file <file.ics>: how long a subscribed calendar's file takes to read and to show. Saves nothing.
