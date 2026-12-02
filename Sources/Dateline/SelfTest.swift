@@ -331,6 +331,8 @@ func selftest() -> Int32 {
                  it2("no length", at(10, 27, 9), at(10, 27, 9)), it2("no length at midnight", dayB, dayB), it2("all day", dayB, dayC, allDay: true),
                  it2("runs for years", at(1, 1, 0), addDays(dayC, 900))]
     MainActor.assumeIsolated {
+        sampleToday = now  // the sample events must sit around the test's day, not the real one
+        defer { sampleToday = nil }
         let s = Store(sample: true), day = cal.startOfDay(for: now)
         s.show(from: addDays(day, -30), to: addDays(day, 30))
         let onDays = s.items.filter { $0.start >= addDays(day, -30) && $0.end > $0.start && !s.hidden.contains($0.calendarID) }

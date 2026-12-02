@@ -187,7 +187,7 @@ struct QuickSettings: View {
             Text(quick.taken || quick.keyRefused ? "Another app already uses this shortcut. Pick a different one." : quick.recordingKey ? "Press Control, Option or Command with a key. Esc cancels." : "Opens the add box on top of whatever app is in front. To use your own shortcut, click Change… and press the keys.")
                 .font(.ui(12)).foregroundStyle(quick.taken || quick.keyRefused ? Palette.now : Palette.text3).fixedSize(horizontal: false, vertical: true)
         }
-        .padding(20).frame(width: 440)
+        .padding(.horizontal, 24).padding(.vertical, 20).frame(width: 620, alignment: .leading)
         .onDisappear { stop() }
         .font(.ui(13))
     }

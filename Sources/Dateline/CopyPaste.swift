@@ -120,10 +120,10 @@ struct EventKeySettings: View {
     @ObservedObject var keys = EventKeys.shared
     @State private var monitor: Any?
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 12) {
             ForEach(EventAction.allCases, id: \.self) { a in
                 HStack {
-                    Text(a.rawValue)
+                    Text(a.rawValue).frame(width: 150, alignment: .leading)
                     Spacer()
                     Text(keys.recording == a ? "Press the new shortcut" : keys.keys[a]?.name ?? "None").foregroundStyle(keys.recording == a ? Palette.accent : Palette.text)
                         .padding(.horizontal, 8).padding(.vertical, 3).background(RoundedRectangle(cornerRadius: 5).fill(Palette.field))
@@ -135,7 +135,7 @@ struct EventKeySettings: View {
             Text(keys.refused != nil ? "That shortcut is already used in Dateline. Pick a different one." : keys.recording != nil ? "Press Command, Control or Option with a key. Esc cancels." : "Paste puts the copy on the day or hour you last clicked.")
                 .font(.ui(12)).foregroundStyle(keys.refused != nil ? Palette.now : Palette.text3).fixedSize(horizontal: false, vertical: true)
         }
-        .padding(20).frame(width: 440)
+        .padding(.horizontal, 24).padding(.vertical, 20).frame(width: 620, alignment: .leading)
         .onDisappear { stop() }
         .font(.ui(13))
     }
