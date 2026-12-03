@@ -1,5 +1,6 @@
 // Everything the window reads: the calendars and events from a calendar source (CalendarSource.swift), plus Dateline's own extras, sets and accounts.
 import Foundation
+import os
 import SwiftUI
 #if canImport(AppKit)
 import AppKit
@@ -328,6 +329,25 @@ public final class Store: ObservableObject {
         items = between(from, to)  // "coming up" stays: it doesn't depend on where the view is
     }
 
+    // Coming back to Dateline: the days shown read again on the main thread, as Today does, and counted as a calendar change
+    // (search, "coming up"), since it replaces any background read still going. Once a background refresh left the window short until Today was clicked (John 2026-12-03).
+    public func rereadNow() {
+        guard access != .sample else { return }
+        fetchRun += 1
+        items = between(range.0, range.1); revision += 1
+        logShown("front")
+        refreshSoon()
+    }
+
+    // Counts only, never names: which part was short if the window ever misses calendars again (John 2026-12-03). `log show --predicate 'subsystem == "com.johnhesch.dateline"'`
+    private static let readLog = Logger(subsystem: "com.johnhesch.dateline", category: "reads")
+    private func logShown(_ path: String) {
+        guard access != .sample else { return }
+        var own = 0, acc = 0, subs = 0, blocks = 0
+        for it in items { if accCal(it.calendarID) != nil { acc += 1 } else if sub(it.calendarID) != nil { subs += 1 } else if isBlocks(it.calendarID) { blocks += 1 } else { own += 1 } }
+        Self.readLog.notice("window read \(path, privacy: .public): Mac \(own) account \(acc) subscribed \(subs) blocks \(blocks), \(Set(self.items.map(\.calendarID)).count) calendars")
+    }
+
     // A reload after a calendar change reads off the main thread: an iCloud sync sends a burst of changes, and reading
     // Year view's 365 days on the main thread each time froze the window. Made-up calendars (the checks) stay immediate.
     private var fetchRun = 0
@@ -341,6 +361,7 @@ public final class Store: ObservableObject {
             let read = await betweenInBackground(a, b)
             guard run == fetchRun else { return }  // a newer reload or a move to another range came first
             items = read; revision += 1
+            logShown("background")
             refreshSoon()
         }
     }

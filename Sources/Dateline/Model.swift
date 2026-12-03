@@ -89,6 +89,7 @@ final class AppState: ObservableObject {
     let emails: EmailInbox  // Phase 9: forwarded emails waiting to become events
     @Published var look = 0  // bumped when a Look setting changes, to redraw everything
     private var lookSync: Any?  // step 2: a Look choice synced from the iPhone
+    private var activeRead: Any?
     @Published var error: String?
     // A new day changes what most views draw (today's mark, overdue tasks), so it redraws everything; a tick within the day doesn't.
     var now: Date {
@@ -108,6 +109,7 @@ final class AppState: ObservableObject {
         let saved = store.access == .sample || !Look.saves ? nil : UserDefaults.standard.object(forKey: "anchorSaved") as? Date
         anchor = cal.startOfDay(for: saved.map { cal.isDate($0, inSameDayAs: today) } == true ? UserDefaults.standard.object(forKey: "anchor") as? Date ?? today : today)  // saved in another time zone, it isn't midnight here
         store.onError = { [weak self] in self?.error = $0 }
+        activeRead = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.cameBack() } }
         lookSync = NotificationCenter.default.addObserver(forName: Look.synced, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.look += 1 } }
         now = today
         reload()
@@ -200,6 +202,16 @@ final class AppState: ObservableObject {
     // Command 1 = all calendars, Command 2 to 9 = the sets in list order.
     func pickSet(_ n: Int) {
         if n == 1 { store.use(nil) } else if store.sets.indices.contains(n - 2) { store.use(store.sets[n - 2]) } else { NSSound.beep() }
+    }
+
+    // Back in front: a new day first, then the days shown read again. Year and quarter views stay in the background: a year's read on the main thread froze the window.
+    // shortcut: year and quarter keep the background read, so they can still come back short; read them on the main thread too if that is ever seen.
+    func cameBack() {
+        guard store.access == .granted else { return }  // at launch access is still being settled, and its own read follows
+        let was = anchor
+        tick(Date())
+        if anchor != was { return }  // a new day: moving the view just read it
+        if mode == .year || mode == .quarter { store.refetch() } else { store.rereadNow() }
     }
 
     func goToday() { anchor = cal.startOfDay(for: Date()) }

@@ -8,6 +8,7 @@
 //   --a4-check <folder>  reads and edits every A4 task note in a COPY of the tasks folder (it changes the files it is given)
 //   --a4-code <vault> <path> <day>  prints what is sent to A4's engine, for the sandbox test
 //   --timing <file>   times the calendar reads on the real calendars, read only; run through `open` so the app's own permission applies
+//   --read-stress <minutes> <file>  the window's background read beside the other reads made at once, on the real calendars, read only (exit 3 = a short read)
 //   --timing-file <file.ics>  times reading and showing a subscribed calendar's file
 //   --follow-check    changes each part of the split window state after a hidden window has drawn; the window must follow
 //   --timing-ui       times window redraws on made-up calendars, in a hidden window
@@ -24,6 +25,7 @@ if args.contains("--key-check") { let n = keySerial(readLine() ?? ""); print(n.m
 if let i = args.firstIndex(of: "--a4-code"), i + 3 < args.count { print(a4EngineCode(vault: args[i + 1], path: args[i + 2], day: args[i + 3].isEmpty ? nil : args[i + 3])); exit(0) }  // what the engine is sent, for the sandbox test
 if let i = args.firstIndex(of: "--a4-check"), i + 1 < args.count { exit(a4Check(args[i + 1], projects: i + 2 < args.count ? args[i + 2] : nil)) }
 if let i = args.firstIndex(of: "--timing"), i + 1 < args.count { exit(MainActor.assumeIsolated { timingCheck(args[i + 1]) }) }
+if let i = args.firstIndex(of: "--read-stress"), i + 2 < args.count { exit(MainActor.assumeIsolated { readStress(Double(args[i + 1]) ?? 1, args[i + 2]) }) }
 if let i = args.firstIndex(of: "--timing-file"), i + 1 < args.count { exit(timingFile(args[i + 1])) }
 if args.contains("--assistant") { exit(assistantRelay()) }
 if let i = args.firstIndex(of: "--email-check"), i + 1 < args.count {  // reads one email file with the on-device AI and prints the draft; saves nothing

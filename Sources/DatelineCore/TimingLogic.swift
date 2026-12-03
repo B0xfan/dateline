@@ -52,3 +52,35 @@ public func timingFile(_ path: String) -> Int32 {
     return 0
 }
 
+
+// --read-stress <minutes> <file>: the window's background read beside the other reads Dateline makes at the same time (A4's two-year read, the main thread's),
+// on the real calendars, read only. Writes counts only, and a line for each background read that did not match the main thread's.
+@MainActor public func readStress(_ minutes: Double, _ path: String) -> Int32 {
+    guard AppleCalendar.hasEventAccess else { try? "no calendar access\n".write(toFile: path, atomically: true, encoding: .utf8); return 2 }
+    let source = AppleCalendar()
+    source.shownElsewhere = { account, calDAV in account == "iCloud" && calDAV }  // as on John's Mac: iCloud is a Dateline account
+    let end = Date().addingTimeInterval(minutes * 60)
+    var rounds = 0, bad = 0, out = ""
+    func ids(_ items: [Item]) -> [String: Int] { Dictionary(grouping: items, by: \.calendarID).mapValues(\.count) }
+    while Date() < end {
+        let today = cal.startOfDay(for: Date()), a = addDays(today, -1), b = addDays(today, 9)
+        nonisolated(unsafe) var w: [Item]? = nil, y: [Item]? = nil
+        let done = DispatchSemaphore(value: 0)
+        Task { w = await source.eventsInBackground(from: a, to: b); done.signal() }
+        Task { y = await source.eventsInBackground(from: addDays(today, -60), to: addDays(today, 730)); done.signal() }
+        var got = 0
+        let stop = Date().addingTimeInterval(60)
+        while got < 2, Date() < stop {
+            _ = source.events(from: a, to: b)  // the main thread reads too meanwhile (coming up, quick add)
+            if done.wait(timeout: .now()) == .success { got += 1 }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.005))
+        }
+        let main = source.events(from: a, to: b)
+        rounds += 1
+        if got < 2 { bad += 1; out += "\(dateText(Date(), "HH:mm:ss")) a background read gave no answer in 60 s\n" }
+        else if ids(w!) != ids(main) { bad += 1; out += "\(dateText(Date(), "HH:mm:ss")) background \(w!.count) events in \(ids(w!).count) calendars, main \(main.count) in \(ids(main).count)\n" }
+    }
+    out += "\(rounds) rounds, \(bad) short\n"
+    try? out.write(toFile: path, atomically: true, encoding: .utf8)
+    return bad == 0 ? 0 : 3
+}
