@@ -9,6 +9,7 @@ import AppKit
     private var filled = NSRect.zero  // the size full screen gave it; any other size means the person moved or tiled it
     private var moving = false
     private var leavingApple = false
+    private(set) var pushed = false  // the menu bar or Dock nudged the window; refill() puts full screen back
     private weak var window: NSWindow?
     private var watches: [NSObjectProtocol] = []
 
@@ -39,9 +40,22 @@ import AppKit
             // Tiled, resized or dragged: that ends full screen.
         ] + [NSWindow.didResizeNotification, NSWindow.didMoveNotification].map { name in
             nc.addObserver(forName: name, object: w, queue: .main) { [weak self, weak w] _ in
-                MainActor.assumeIsolated { if let self, let w, self.on, !self.moving, w.frame != self.filled { self.on = false; NSApp.presentationOptions = [] } }
+                MainActor.assumeIsolated {
+                    guard let self, let w, self.on, !self.moving, w.frame != self.filled else { return }
+                    // The menu bar or Dock coming back (the full screen alert switches apps) pushes in one or two sides by a strip; a tile, drag or resize by the person changes more.
+                    let f = w.frame, full = self.filled
+                    let edges = [f.minX == full.minX, f.maxX == full.maxX, f.minY == full.minY, f.maxY == full.maxY].filter { $0 }.count
+                    let dw = full.width - f.width, dh = full.height - f.height  // a side Dock takes width and the menu bar a little height; a bottom Dock takes height
+                    let nudged = !w.inLiveResize && edges >= 2 && min(dw, dh) >= 0 && max(dw, dh) <= 160 && min(dw, dh) <= 40
+                    if FullAlert.shared != nil || nudged {
+                        self.pushed = true
+                        if FullAlert.shared == nil && NSApp.isActive { self.refillSoon() }
+                        return
+                    }
+                    self.on = false; self.pushed = false; NSApp.presentationOptions = []
+                }
             }
-        }
+        } + [nc.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.refill() } }]
     }
 
     @objc private func greenButton(_ sender: NSButton) { if let w = sender.window { toggle(w) } }
@@ -59,9 +73,24 @@ import AppKit
         filled = w.frame
     }
 
+    // The full screen alert switches apps, so the menu bar and Dock come and go and push the window; that is not the person tiling it.
+    // Once the alert closes, full screen comes back as it was (John's son 2026-12-07: after Esc the window shrank and the menu bar and Dock stayed).
+    func alertClosed() { if on && NSApp.isActive { refillSoon() } }
+    private func refillSoon() { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in MainActor.assumeIsolated { self?.refill() } } }
+
+    // Puts back a full screen the alert pushed; with another app in front this waits until Dateline is the front app again.
+    private func refill() {
+        guard on, pushed, FullAlert.shared == nil, let w = window, w.isVisible, !w.isMiniaturized, let screen = w.screen ?? NSScreen.main else { return }
+        pushed = false
+        moving = true
+        NSApp.presentationOptions = [.autoHideMenuBar, .autoHideDock]
+        w.setFrame(screen.frame, display: true); moving = false
+        filled = w.frame
+    }
+
     private func leave(_ w: NSWindow, animate: Bool) {
         guard on else { return }
-        on = false
+        on = false; pushed = false
         moving = true
         NSApp.presentationOptions = []
         w.setFrame(saved, display: true, animate: animate); moving = false

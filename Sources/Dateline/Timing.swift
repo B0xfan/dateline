@@ -167,6 +167,16 @@ import DatelineCore
     FullScreen.shared.toggle(f)
     expect(!FullScreen.shared.on && f.frame == before && NSApp.presentationOptions.isEmpty, "leaving full screen puts the window back")
     FullScreen.shared.toggle(f)
+    let full = f.frame
+    // John's son 2026-12-07: closing the full screen alert with Esc left the window smaller, with the menu bar and Dock showing.
+    FullAlert.shared = FullAlert(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: true)
+    f.setFrame(before, display: true)  // anything while the alert covers the screen is the alert's app switch
+    FullAlert.shared?.dismiss(); settle()
+    f.setFrame(NSRect(x: full.minX, y: full.minY, width: full.width - 80, height: full.height), display: true)  // the Dock coming back, late
+    settle()
+    expect(FullScreen.shared.on && FullScreen.shared.pushed, "the menu bar or Dock nudging the window after the alert doesn't end full screen")
+    NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
+    expect(FullScreen.shared.on && f.frame == full && !NSApp.presentationOptions.isEmpty, "full screen comes back once Dateline is in front")
     f.setFrame(before, display: true)  // as tiling from the green button's menu does
     expect(!FullScreen.shared.on && NSApp.presentationOptions.isEmpty, "moving or tiling the window ends full screen")
     FullScreen.shared.toggle(f)

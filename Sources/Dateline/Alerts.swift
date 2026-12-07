@@ -79,7 +79,7 @@ final class FullAlert: NSPanel {
         timer?.invalidate(); timer = nil
         orderOut(nil)
         DispatchQueue.main.async { self.contentView = nil }  // its buttons hold on to this panel; let the click that closed it finish first
-        if FullAlert.shared === self { FullAlert.shared = nil }
+        if FullAlert.shared === self { FullAlert.shared = nil; FullScreen.shared.alertClosed() }
     }
 
     override var canBecomeKey: Bool { true }
