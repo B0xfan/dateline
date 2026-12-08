@@ -274,6 +274,8 @@ struct NotesEditor: NSViewRepresentable {
         view.began = { editing = true }
         view.ended = { editing = false; commit() }
         view.load(item)
+        // Start as wide as the box: the width then follows the box exactly, instead of staying 280 points wider than it.
+        view.setFrameSize(NSSize(width: s.contentSize.width, height: view.frame.height))
         s.documentView = view
         return s
     }
@@ -304,6 +306,7 @@ final class NotesTextView: NSTextView, NSTextViewDelegate {
         v.isRichText = true; v.allowsUndo = true; v.drawsBackground = false
         v.textContainerInset = NSSize(width: 4, height: 6)
         v.isVerticallyResizable = true; v.autoresizingMask = [.width]
+        v.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
         v.textContainer?.widthTracksTextView = true
         v.isAutomaticQuoteSubstitutionEnabled = false; v.isAutomaticDashSubstitutionEnabled = false
         v.delegate = v

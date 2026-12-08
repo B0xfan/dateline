@@ -113,6 +113,9 @@ private final class ShotWindow: NSWindow {
         shot("year") { $0.mode = .year }
         shot("quarter") { $0.mode = .quarter }
         shot("add-preview") { $0.mode = .week; $0.days = 7; $0.addText = "Dinner with Ana Friday 7pm at Casa Luna"; $0.addBox.focused = true }
+        shot("details-long-notes") { a in a.mode = .week; a.days = 7  // long lines wrap inside the notes box
+            if var it = a.store.items.first(where: { $0.title == "Write proposal" }) { it.notes = "Your tasks shouldn't live in somebody else's database.\n\nIn LifeWorld, my free Obsidian planner, every task is a plain line in your own vault. You don't make an account and nothing leaves your Mac."; if a.store.update(it) != nil { print("details-long-notes: notes not set") }; a.selectedID = it.id } else { print("details-long-notes: no Write proposal event") }
+            a.panels.panelOpen = true }
         shot("details") { a in a.mode = .week; a.days = 7; a.selectedID = a.store.items.first { $0.title == "Write proposal" }?.id; a.panels.panelOpen = true }
         shot("details-extras") { a in a.mode = .week; a.days = 7; a.selectedID = a.store.items.first { $0.title == "Marco at the condo" }?.id; a.panels.panelOpen = true }
         shot("set-family") { a in a.pickSet(3) }
