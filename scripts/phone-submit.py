@@ -171,9 +171,9 @@ def compliance():
     out = run.stdout + run.stderr
     if run.returncode not in (0, 2) or not re.search(r"^(CLEAR|BLOCKED)\.", out, re.M):  # 0 clear, 2 blocked, anything else: not checked
         sys.exit(f"The compliance check did not finish (exit {run.returncode}):\n" + out[-1500:])
-    # A finding line, then its "file." line when it has one; the dated law reminders ("in 13 days.") don't match.
+    # A finding line, then its "file." line when it has one; the dated law reminders ("in 13 days.", "OVERDUE 7 days.") don't match.
     found = [(m[1], m[2], m[3].rsplit(":", 1)[0] if m[3] else None) for m in
-             re.finditer(r"^\s*\[(CRITICAL|HIGH)\]\s+([A-Z0-9][A-Z0-9.-]+)\s.*\n(?:\s*file\. (\S+))?", out, re.M)]
+             re.finditer(r"^\s*\[(CRITICAL|HIGH)\]\s+(?!OVERDUE\s)([A-Z0-9][A-Z0-9.-]+)\s.*\n(?:\s*file\. (\S+))?", out, re.M)]
     if run.returncode == 2 and not any(level == "CRITICAL" for level, _, _ in found):
         sys.exit("The compliance check says blocked but no critical line was read; its output format changed:\n" + out[-1500:])
     for level, rule, path in found:
