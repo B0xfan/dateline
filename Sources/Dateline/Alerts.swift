@@ -17,10 +17,11 @@ extension AppState {
         guard from < now, store.access == .granted else { return }
         let soon = store.soon
         let covers = { [store] (id: String) in store.calendar(id).map(Alerts.covers) ?? false }
-        let woke = Set(Snoozes.shared.due(now).map(\.id))  // the setting, the lock, a Focus and the event may have changed while snoozed
-        let due = Alerts.full && !quietNow()
-            ? (fullScreenDue(soon, from: from, to: now, lead: Alerts.leadMinutes[Alerts.lead], callsOnly: Alerts.callsOnly, covers: covers)
-               + soon.filter { woke.contains($0.id) && !$0.allDay && $0.end > now && $0.start <= now.addingTimeInterval(Double(Alerts.leadMinutes[Alerts.lead] * 60)) && covers($0.calendarID) && (!Alerts.callsOnly || callLink($0) != nil) })  // not once it is over or was moved to a later day.reduce(into: [Item]()) { l, it in if !l.contains(where: { $0.id == it.id }) { l.append(it) } }.sorted { $0.start < $1.start } : []
+        let woke = Set(Snoozes.shared.due(now).map(\.id))  // the setting, the lock, a Focus and the event may have changed while snoozed; never once it is over or moved to a later day
+        let ahead = now.addingTimeInterval(Double(Alerts.leadMinutes[Alerts.lead] * 60))
+        let back: [Item] = soon.filter { it in woke.contains(it.id) && !it.allDay && it.end > now && it.start <= ahead && covers(it.calendarID) && (!Alerts.callsOnly || callLink(it) != nil) }
+        let fresh = fullScreenDue(soon, from: from, to: now, lead: Alerts.leadMinutes[Alerts.lead], callsOnly: Alerts.callsOnly, covers: covers)
+        let due: [Item] = Alerts.full && !quietNow() ? (fresh + back.filter { b in !fresh.contains { $0.id == b.id } }).sorted { $0.start < $1.start } : []
         let leave = soon.contains { it in (it.leave ?? WorkWeek.leave) && drive[it.id].map { anyIn([it.start.addingTimeInterval(-Double($0) * 60)], from: from, to: now) } == true }
         let tasks = store.todos.filter { !$0.done && $0.timed && $0.remind == .time && $0.a4 == nil }.compactMap(\.due)  // A4's own reminders job rings for its tasks
         if !due.isEmpty { FullAlert.show(due, app: self) }
