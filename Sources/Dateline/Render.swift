@@ -194,6 +194,7 @@ private final class ShotWindow: NSWindow {
             ok = save(UpdateSettings().background(Palette.pop).frame(width: 1380, height: 800).background(Palette.side), dark: dark, to: "\(dir)/update-settings-\(tag).png") && ok
             ok = save(VStack(alignment: .leading, spacing: 0) { QuickSettings(app: a, quick: a.quick); Divider(); EventKeySettings(); Divider(); UpdateSettings() }
                 .background(Palette.pop).frame(width: 1380, height: 800).background(Palette.side), dark: dark, to: "\(dir)/general-settings-\(tag).png") && ok
+            Snoozes.shared.reset()  // never this Mac's own snoozes in the pictures
             let soon = a.store.soon.filter { $0.end > today && cal.isDate($0.start, inSameDayAs: today) && !$0.allDay }  // what's still ahead, as in the mockups.sorted { $0.start < $1.start }
             if let first = soon.first {
                 ok = save(FullAlertView(items: [first], store: a.store, now: first.start, next: soon.dropFirst().first, close: {}, snooze: { _ in }, open: { _ in }, snoozed: [Snooze(id: "standup", title: "Team standup", until: first.start.addingTimeInterval(300))]).frame(width: 1380, height: 800), dark: dark, to: "\(dir)/full-alert-\(tag).png") && ok

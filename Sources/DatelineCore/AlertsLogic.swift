@@ -79,7 +79,9 @@ public struct Snooze: Codable, Identifiable, Equatable {
     public func stop(_ id: String) {
         if list.contains(where: { $0.id == id && $0.leave }), Bundle.main.bundleIdentifier != nil { UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [id]) }
         list.removeAll { $0.id == id }
+        stopped.insert(id)
     }
+    public private(set) var stopped = Set<String>()  // so a stopped leave snooze plays no sound later
     // The full screen snoozes due by `now`, taken off the list. Ones more than 2 minutes late (the Mac was asleep or Dateline was closed) are dropped, as alerts are.
     public func due(_ now: Date) -> [Snooze] {
         let gone = list.filter { $0.leave ? $0.until <= now.addingTimeInterval(-60) : $0.until <= now }  // a leave snooze stays a minute, for its sound
@@ -88,5 +90,5 @@ public struct Snooze: Codable, Identifiable, Equatable {
         return gone.filter { !$0.leave && $0.until > now.addingTimeInterval(-120) }
     }
     public func waiting(_ now: Date) -> [Snooze] { list.filter { $0.until > now } }
-    public func reset(_ l: [Snooze] = []) { Look.saves = false; list = l }  // the pictures and self-checks; never saved, as Look.saves is off then
+    public func reset(_ l: [Snooze] = []) { Look.saves = false; list = l.sorted { $0.until < $1.until } }  // the pictures and self-checks; never saved, as Look.saves is off then
 }

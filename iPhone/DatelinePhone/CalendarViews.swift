@@ -239,7 +239,6 @@ struct AgendaView: View {
         }.enumerated().filter { $0.offset < 2 || !$0.element.rows.isEmpty || !$0.element.allDay.isEmpty }.map(\.element)
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                SnoozedCard()
                 ForEach(days, id: \.day) { d in AgendaDay(day: d.day, rows: d.rows, allDay: d.allDay) }
             }
             .scrollTargetLayout()
@@ -250,6 +249,7 @@ struct AgendaView: View {
         .onChange(of: app.anchor) { top = app.anchor }
         .onChange(of: app.listDay) { if app.listDay == nil { top = app.anchor } }  // a new start day (even the same one, as Today): back to the top
         .onAppear { if app.demoScroll { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { top = days[days.count / 2].day } } }
+        .safeAreaInset(edge: .top, spacing: 0) { SnoozedCard().padding(.horizontal, 16).padding(.bottom, 4) }  // above the list, so picking a day never scrolls it away
         .background(T.grouped)
     }
 }

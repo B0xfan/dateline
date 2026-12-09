@@ -151,7 +151,7 @@ struct MenuDrop: View {
                             Text("back at " + timeText(s.until)).font(.ui(12)).foregroundStyle(Palette.text2)
                         }
                         Spacer(minLength: 6)
-                        if !s.leave { small("Show now") { close(); snoozes.add(Snooze(id: s.id, title: s.title, until: Date())); app.checkAlerts() } }
+                        if !s.leave, let it = store.soon.first(where: { $0.id == s.id }) { small("Show now") { close(); snoozes.stop(s.id); FullAlert.show([it], app: app) } }  // asked for: shown even in a Focus
                         small(nil) { snoozes.stop(s.id) }.help("Stop this snooze").accessibilityLabel("Stop this snooze")
                     }.padding(.horizontal, 8).padding(.vertical, 4)
                 }

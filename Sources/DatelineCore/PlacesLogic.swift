@@ -285,10 +285,10 @@ public final class LeaveAlerts: NSObject, UNUserNotificationCenterDelegate {
             }
         case let a where a.hasPrefix("snooze"):  // "snooze" alone: a button from before 2026-12-09
             let m = Double(Int(a.dropFirst(6)) ?? 5) * 60, id = "snooze|" + UUID().uuidString
-            try? await c.add(UNNotificationRequest(identifier: id, content: n.content, trigger: UNTimeIntervalNotificationTrigger(timeInterval: m, repeats: false)))
+            do { try await c.add(UNNotificationRequest(identifier: id, content: n.content, trigger: UNTimeIntervalNotificationTrigger(timeInterval: m, repeats: false))) } catch { return }  // not listed when it will not come back
             await MainActor.run {
                 Snoozes.shared.add(Snooze(id: id, title: n.content.title, until: Date().addingTimeInterval(m), leave: true))
-                DispatchQueue.main.asyncAfter(deadline: .now() + m) { MainActor.assumeIsolated { if Snoozes.shared.list.contains(where: { $0.id == id }) { Alerts.play("leave") } } }  // not after Stop
+                DispatchQueue.main.asyncAfter(deadline: .now() + m) { MainActor.assumeIsolated { if !Snoozes.shared.stopped.contains(id) { Alerts.play("leave") } } }  // not after Stop
             }
         default: break
         }
