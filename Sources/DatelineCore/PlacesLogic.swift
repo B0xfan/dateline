@@ -255,7 +255,7 @@ public final class Trips {
     }
 }
 
-// The buttons on the leave alert: Directions opens Apple Maps, In 5 min shows it again, Dismiss closes it.
+// The buttons on the leave alert: Directions opens Apple Maps, In 5, 10 or 15 min shows it again, Dismiss closes it.
 public final class LeaveAlerts: NSObject, UNUserNotificationCenterDelegate {
     public static let shared = LeaveAlerts()
 
@@ -264,7 +264,9 @@ public final class LeaveAlerts: NSObject, UNUserNotificationCenterDelegate {
         c.delegate = self
         c.setNotificationCategories([UNNotificationCategory(identifier: "leave", actions: [
             UNNotificationAction(identifier: "directions", title: "Directions", options: [.foreground]),
-            UNNotificationAction(identifier: "snooze", title: "In 5 min", options: []),
+            UNNotificationAction(identifier: "snooze5", title: "In 5 min", options: []),
+            UNNotificationAction(identifier: "snooze10", title: "In 10 min", options: []),
+            UNNotificationAction(identifier: "snooze15", title: "In 15 min", options: []),
             UNNotificationAction(identifier: "dismiss", title: "Dismiss", options: []),
         ], intentIdentifiers: [], options: [])])
     }
@@ -281,9 +283,13 @@ public final class LeaveAlerts: NSObject, UNUserNotificationCenterDelegate {
                 let name = u["place"] as? String ?? ""
                 await MainActor.run { openInMaps(Geo(lat: lat, lon: lon), name: name, directions: true) }
             }
-        case "snooze":
-            try? await c.add(UNNotificationRequest(identifier: "snooze|" + UUID().uuidString, content: n.content, trigger: UNTimeIntervalNotificationTrigger(timeInterval: 300, repeats: false)))
-            await MainActor.run { DispatchQueue.main.asyncAfter(deadline: .now() + 300) { Alerts.play("leave") } }
+        case let a where a.hasPrefix("snooze"):  // "snooze" alone: a button from before 2026-12-09
+            let m = Double(Int(a.dropFirst(6)) ?? 5) * 60, id = "snooze|" + UUID().uuidString
+            try? await c.add(UNNotificationRequest(identifier: id, content: n.content, trigger: UNTimeIntervalNotificationTrigger(timeInterval: m, repeats: false)))
+            await MainActor.run {
+                Snoozes.shared.add(Snooze(id: id, title: n.content.title, until: Date().addingTimeInterval(m), leave: true))
+                DispatchQueue.main.asyncAfter(deadline: .now() + m) { MainActor.assumeIsolated { if Snoozes.shared.list.contains(where: { $0.id == id }) { Alerts.play("leave") } } }  // not after Stop
+            }
         default: break
         }
     }

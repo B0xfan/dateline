@@ -51,6 +51,7 @@ enum Demo {
         switch s {
         case "list": app.mode = .list
         case "list-scrolled": app.mode = .list; app.demoScroll = true
+        case "list-snoozed": app.mode = .list; Snoozes.shared.reset([Snooze(id: "leave", title: "Time to leave for Dentist", until: app.today.addingTimeInterval(1320), leave: true)])
         case "day": app.mode = .day
         case "week-sideways":  // the simulator can't be turned from the script: the app turns itself once its window is up
             app.mode = .week

@@ -1,5 +1,6 @@
 // Phase 6 (approved mockups, 2026-10-28): the full screen alert and the alert sounds. Saved on this Mac.
 import SwiftUI
+import UserNotifications
 #if canImport(AppKit)
 import AppKit
 #endif
@@ -55,3 +56,37 @@ public func startWord(_ start: Date, now: Date) -> String {
     return s > 0 ? "IN \(span((s / 60).rounded(.up) * 60).uppercased())" : "STARTED \(span(-s).uppercased()) AGO"
 }
 
+
+// Approved mockup 2026-12-09: every snoozed alert, so the menu bar, the full screen alert and the iPhone can list them. Kept on this device, so a snooze survives quitting Dateline.
+public struct Snooze: Codable, Identifiable, Equatable {
+    public var id: String  // the event's id (full screen alert) or the leave alert's notification id
+    public var title: String
+    public var until: Date
+    public var leave = false  // a time to leave alert, brought back by a notification rather than the full screen alert
+    public init(id: String, title: String, until: Date, leave: Bool = false) { self.id = id; self.title = title; self.until = until; self.leave = leave }
+}
+
+@MainActor public final class Snoozes: ObservableObject {
+    public static let shared = Snoozes()
+    public static let minutes = [1, 5, 10, 15, 30]
+    private let d = UserDefaults.standard
+    @Published public private(set) var list: [Snooze] {
+        didSet { if Look.saves, let v = try? JSONEncoder().encode(list) { d.set(v, forKey: "snoozes") } }
+    }
+    init() { list = (d.data(forKey: "snoozes").flatMap { try? JSONDecoder().decode([Snooze].self, from: $0) } ?? []).filter { $0.until > Date().addingTimeInterval(-86400) } }
+
+    public func add(_ s: Snooze) { list = (list.filter { $0.id != s.id } + [s]).sorted { $0.until < $1.until } }
+    public func stop(_ id: String) {
+        if list.contains(where: { $0.id == id && $0.leave }), Bundle.main.bundleIdentifier != nil { UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [id]) }
+        list.removeAll { $0.id == id }
+    }
+    // The full screen snoozes due by `now`, taken off the list. Ones more than 2 minutes late (the Mac was asleep or Dateline was closed) are dropped, as alerts are.
+    public func due(_ now: Date) -> [Snooze] {
+        let gone = list.filter { $0.leave ? $0.until <= now.addingTimeInterval(-60) : $0.until <= now }  // a leave snooze stays a minute, for its sound
+        guard !gone.isEmpty else { return [] }
+        list.removeAll { g in gone.contains { $0.id == g.id } }
+        return gone.filter { !$0.leave && $0.until > now.addingTimeInterval(-120) }
+    }
+    public func waiting(_ now: Date) -> [Snooze] { list.filter { $0.until > now } }
+    public func reset(_ l: [Snooze] = []) { Look.saves = false; list = l }  // the pictures and self-checks; never saved, as Look.saves is off then
+}

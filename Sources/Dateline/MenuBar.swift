@@ -106,6 +106,7 @@ final class MenuBar: NSObject {
 struct MenuDrop: View {
     @ObservedObject var app: AppState
     @ObservedObject var store: Store
+    @ObservedObject private var snoozes = Snoozes.shared
     let now: Date
     let close: () -> Void
     @State private var day: Date  // the day the list shows; each opening starts on today
@@ -138,6 +139,24 @@ struct MenuDrop: View {
             }
             .padding(.horizontal, 4)
             Palette.line.frame(height: 1).padding(.horizontal, 4).padding(.vertical, 4)
+            let waiting = snoozes.waiting(now)  // approved mockup 2026-12-09: only while something is snoozed
+            if !waiting.isEmpty {
+                HStack { Text("Snoozed").fontWeight(.semibold); Spacer(); Text("\(waiting.count)").foregroundStyle(Palette.text3) }
+                    .padding(.horizontal, 8).padding(.top, 4).padding(.bottom, 4)
+                ForEach(waiting) { s in
+                    HStack(spacing: 8) {
+                        Circle().fill(store.soon.first { $0.id == s.id }.map(store.color) ?? Palette.accent).frame(width: 8, height: 8)
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(s.title).lineLimit(1)
+                            Text("back at " + timeText(s.until)).font(.ui(12)).foregroundStyle(Palette.text2)
+                        }
+                        Spacer(minLength: 6)
+                        if !s.leave { small("Show now") { close(); snoozes.add(Snooze(id: s.id, title: s.title, until: Date())); app.checkAlerts() } }
+                        small(nil) { snoozes.stop(s.id) }.help("Stop this snooze").accessibilityLabel("Stop this snooze")
+                    }.padding(.horizontal, 8).padding(.vertical, 4)
+                }
+                Palette.line.frame(height: 1).padding(.horizontal, 4).padding(.vertical, 4)
+            }
             HStack {
                 Text((isToday ? "Today · " : "") + dateText(day, "EEE MMM d")).fontWeight(.semibold)
                 Spacer()
@@ -175,6 +194,15 @@ struct MenuDrop: View {
                 Text(when).foregroundStyle(Palette.text3).monospacedDigit()
             }.padding(.horizontal, 8).padding(.vertical, 4).contentShape(Rectangle())
         }.buttonStyle(MenuRowStyle())
+    }
+
+    // Show now, or the cross that stops a snooze.
+    func small(_ t: String?, _ act: @escaping () -> Void) -> some View {
+        Button(action: act) {
+            Group { if let t { Text(t).padding(.horizontal, 10) } else { Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)).foregroundStyle(Palette.text2).frame(width: 26) } }
+                .font(.ui(12)).frame(height: 26)
+                .background(RoundedRectangle(cornerRadius: 6).fill(Palette.field)).overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.line)).contentShape(Rectangle())
+        }.buttonStyle(.plain)
     }
 
     func command(_ t: String, _ key: String?, _ act: @escaping () -> Void) -> some View {

@@ -196,9 +196,13 @@ private final class ShotWindow: NSWindow {
                 .background(Palette.pop).frame(width: 1380, height: 800).background(Palette.side), dark: dark, to: "\(dir)/general-settings-\(tag).png") && ok
             let soon = a.store.soon.filter { $0.end > today && cal.isDate($0.start, inSameDayAs: today) && !$0.allDay }  // what's still ahead, as in the mockups.sorted { $0.start < $1.start }
             if let first = soon.first {
-                ok = save(FullAlertView(items: [first], store: a.store, now: first.start, next: soon.dropFirst().first, close: {}, snooze: {}, open: { _ in }).frame(width: 1380, height: 800), dark: dark, to: "\(dir)/full-alert-\(tag).png") && ok
+                ok = save(FullAlertView(items: [first], store: a.store, now: first.start, next: soon.dropFirst().first, close: {}, snooze: { _ in }, open: { _ in }, snoozed: [Snooze(id: "standup", title: "Team standup", until: first.start.addingTimeInterval(300))]).frame(width: 1380, height: 800), dark: dark, to: "\(dir)/full-alert-\(tag).png") && ok
             }
             ok = save(MenuDrop(app: a, store: a.store, now: today, close: {}).background(Palette.pop).frame(width: 1380, height: 800).background(Palette.side), dark: dark, to: "\(dir)/menu-drop-\(tag).png") && ok
+            Snoozes.shared.reset([Snooze(id: soon.first?.id ?? "a", title: soon.first?.shownTitle ?? "Write proposal", until: today.addingTimeInterval(10 * 3600 + 600)),
+                                  Snooze(id: "leave", title: "Time to leave for Dentist", until: today.addingTimeInterval(14 * 3600 + 1320), leave: true)])
+            ok = save(MenuDrop(app: a, store: a.store, now: today, close: {}).background(Palette.pop).frame(width: 1380, height: 800).background(Palette.side), dark: dark, to: "\(dir)/menu-drop-snoozed-\(tag).png") && ok
+            Snoozes.shared.reset()
             ok = save(MenuDrop(app: a, store: a.store, now: today, start: cal.date(byAdding: .day, value: 1, to: today), close: {}).background(Palette.pop).frame(width: 1380, height: 800).background(Palette.side), dark: dark, to: "\(dir)/menu-drop-day-\(tag).png") && ok
             // Phase 7 (approved mockup): the Subscribe window's two tabs, drawn on their own like the set editor.
             let addr = "https://calendar.example-school.cr/grade5/schedule.ics"
@@ -214,7 +218,7 @@ private final class ShotWindow: NSWindow {
                 a.selectedID = call.id; a.panels.panelOpen = true
                 ok = saveWindow(MainView(app: a, store: a.store, panels: a.panels), dark: dark, wait: 1, width: 1380, to: "\(dir)/call-\(tag).png") && ok
                 ok = save(EventBlock(item: call, color: a.store.color(call), selected: false, height: 60, now: t).frame(width: 220, height: 58).padding(20).background(Palette.win), dark: dark, to: "\(dir)/call-block-\(tag).png") && ok
-                ok = save(FullAlertView(items: [call], store: a.store, now: t, next: nil, close: {}, snooze: {}, open: { _ in }).frame(width: 1380, height: 800), dark: dark, to: "\(dir)/call-alert-\(tag).png") && ok
+                ok = save(FullAlertView(items: [call], store: a.store, now: t, next: nil, close: {}, snooze: { _ in }, open: { _ in }).frame(width: 1380, height: 800), dark: dark, to: "\(dir)/call-alert-\(tag).png") && ok
             } else { ok = false }
         }
         do {  // Phase 9 (approved mockup section 4): Settings, Assistant, with two things Claude did, the newest one undoable.

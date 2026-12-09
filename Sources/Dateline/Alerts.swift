@@ -16,8 +16,11 @@ extension AppState {
         alertCheck = now
         guard from < now, store.access == .granted else { return }
         let soon = store.soon
+        let covers = { [store] (id: String) in store.calendar(id).map(Alerts.covers) ?? false }
+        let woke = Set(Snoozes.shared.due(now).map(\.id))  // the setting, the lock, a Focus and the event may have changed while snoozed
         let due = Alerts.full && !quietNow()
-            ? fullScreenDue(soon, from: from, to: now, lead: Alerts.leadMinutes[Alerts.lead], callsOnly: Alerts.callsOnly) { id in store.calendar(id).map(Alerts.covers) ?? false } : []
+            ? (fullScreenDue(soon, from: from, to: now, lead: Alerts.leadMinutes[Alerts.lead], callsOnly: Alerts.callsOnly, covers: covers)
+               + soon.filter { woke.contains($0.id) && covers($0.calendarID) && (!Alerts.callsOnly || callLink($0) != nil) }).reduce(into: [Item]()) { l, it in if !l.contains(where: { $0.id == it.id }) { l.append(it) } }.sorted { $0.start < $1.start } : []
         let leave = soon.contains { it in (it.leave ?? WorkWeek.leave) && drive[it.id].map { anyIn([it.start.addingTimeInterval(-Double($0) * 60)], from: from, to: now) } == true }
         let tasks = store.todos.filter { !$0.done && $0.timed && $0.remind == .time && $0.a4 == nil }.compactMap(\.due)  // A4's own reminders job rings for its tasks
         if !due.isEmpty { FullAlert.show(due, app: self) }
@@ -57,16 +60,12 @@ final class FullAlert: NSPanel {
             .min { $0.start < $1.start }
         p.contentView = NSHostingView(rootView: FullAlertView(items: items, store: app.store, now: now, next: next,
             close: { p.dismiss() },
-            snooze: {
+            snooze: { m in
                 p.dismiss()
-                let ids = items.map(\.id)
-                DispatchQueue.main.asyncAfter(deadline: .now() + 300) { MainActor.assumeIsolated {
-                    // the setting, the lock, a Focus and the event may have changed in those 5 minutes
-                    let still = app.store.soon.filter { ids.contains($0.id) && (app.store.calendar($0.calendarID).map(Alerts.covers) ?? false) && (!Alerts.callsOnly || callLink($0) != nil) }
-                    if Alerts.full && !quietNow() && !still.isEmpty { show(still, app: app) }
-                } }
+                for it in items { Snoozes.shared.add(Snooze(id: it.id, title: it.shownTitle, until: Date().addingTimeInterval(Double(m * 60)))) }  // checkAlerts brings them back
             },
-            open: { it in p.dismiss(); app.openEvent(it) }))
+            open: { it in p.dismiss(); app.openEvent(it) },
+            snoozed: Snoozes.shared.waiting(now).filter { s in !s.leave && !items.contains { $0.id == s.id } }))
         p.setFrame(screen.frame, display: true)
         p.timer = Timer.scheduledTimer(withTimeInterval: 120, repeats: false) { [weak p] _ in p?.dismiss() }
         shared = p
@@ -92,7 +91,8 @@ struct FullAlertView: View {
     let items: [Item]
     @ObservedObject var store: Store
     let now: Date, next: Item?
-    let close: () -> Void, snooze: () -> Void, open: (Item) -> Void
+    let close: () -> Void, snooze: (Int) -> Void, open: (Item) -> Void
+    var snoozed: [Snooze] = []  // the other snoozed alerts, under the buttons
 
     // Its own function so the Xcode 26 compiler can type-check the body in time.
     private func whenLine(_ it: Item) -> String {
@@ -120,8 +120,32 @@ struct FullAlertView: View {
                 HStack(spacing: 8) {
                     if let call { button("Join", "J", primary: true, KeyboardShortcut("j", modifiers: [])) { NSWorkspace.shared.open(call.url); close() } }
                     button("Close", "Esc", primary: call == nil, .cancelAction, close)
-                    button("Snooze 5 min", "S", KeyboardShortcut("s", modifiers: []), snooze)
+                    button("Snooze 5 min", "S", KeyboardShortcut("s", modifiers: [])) { snooze(5) }
                     button("Open event", "O", KeyboardShortcut("o", modifiers: [])) { open(items[0]) }
+                }
+                HStack(spacing: 8) {
+                    Text("Or snooze for").foregroundStyle(Palette.text2).padding(.trailing, 4)
+                    ForEach(Snoozes.minutes.filter { $0 != 5 }, id: \.self) { m in
+                        Button { snooze(m) } label: {
+                            Text("\(m) min").padding(.horizontal, 12).frame(height: 28)
+                                .background(Capsule().fill(Palette.field)).overlay(Capsule().strokeBorder(Palette.line)).contentShape(Capsule())
+                        }.buttonStyle(.plain)
+                    }
+                }
+                if !snoozed.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("ALSO SNOOZED").font(.ui(11, weight: .semibold)).foregroundStyle(Palette.text3).kerning(0.5)
+                        ForEach(snoozed) { s in
+                            HStack(spacing: 8) {
+                                Circle().fill(store.soon.first { $0.id == s.id }.map(store.color) ?? Palette.accent).frame(width: 8, height: 8)
+                                Text(s.title).lineLimit(1)
+                                Spacer(minLength: 8)
+                                Text("back at " + timeText(s.until)).foregroundStyle(Palette.text2).monospacedDigit()
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 12).padding(.vertical, 10).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(Palette.field)).overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.line))
                 }
                 HStack(spacing: 12) {
                     Text("Closes by itself in 2 min")

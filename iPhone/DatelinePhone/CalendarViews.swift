@@ -239,6 +239,7 @@ struct AgendaView: View {
         }.enumerated().filter { $0.offset < 2 || !$0.element.rows.isEmpty || !$0.element.allDay.isEmpty }.map(\.element)
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
+                SnoozedCard()
                 ForEach(days, id: \.day) { d in AgendaDay(day: d.day, rows: d.rows, allDay: d.allDay) }
             }
             .scrollTargetLayout()
@@ -250,6 +251,33 @@ struct AgendaView: View {
         .onChange(of: app.listDay) { if app.listDay == nil { top = app.anchor } }  // a new start day (even the same one, as Today): back to the top
         .onAppear { if app.demoScroll { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { top = days[days.count / 2].day } } }
         .background(T.grouped)
+    }
+}
+
+/// Approved mockup 2026-12-09: the snoozed time to leave alerts, over the list, only while there are some.
+struct SnoozedCard: View {
+    @EnvironmentObject var app: PhoneState
+    @ObservedObject private var snoozes = Snoozes.shared
+    var body: some View {
+        let waiting = snoozes.waiting(app.today)
+        if !waiting.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack { Text("Snoozed").font(.headline); Spacer(); Text("\(waiting.count)").foregroundStyle(T.text2) }
+                ForEach(waiting) { s in
+                    HStack(spacing: 10) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(s.title).foregroundStyle(T.text)
+                            Text("back at " + timeText(s.until)).font(.subheadline).foregroundStyle(T.text2)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading).accessibilityElement(children: .combine)
+                        Button("Stop") { snoozes.stop(s.id) }.buttonStyle(.bordered).frame(minHeight: 44).accessibilityLabel("Stop snooze for \(s.title)")
+                    }
+                }
+            }
+            .padding(.horizontal, 12).padding(.vertical, 12)
+            .background(T.card, in: RoundedRectangle(cornerRadius: 12))
+            .padding(.top, 12)
+        }
     }
 }
 

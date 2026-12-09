@@ -283,6 +283,21 @@ func selftest() -> Int32 {
     expect(startWord(at(10, 26, 10), now: at(10, 26, 10).addingTimeInterval(-295)) == "IN 5 MIN", "5 min before reads IN 5 MIN")
     expect(startWord(at(10, 26, 10), now: at(10, 26, 10).addingTimeInterval(5)) == "STARTING NOW", "starting now")
     expect(startWord(at(10, 26, 10), now: at(10, 26, 10, 5)) == "STARTED 5 MIN AGO", "after a snooze")
+    MainActor.assumeIsolated {  // the snooze list (approved mockup 2026-12-09); reset never saves
+        let z = Snoozes.shared, t0 = at(10, 26, 10)
+        z.reset([Snooze(id: "b", title: "B", until: t0.addingTimeInterval(600)), Snooze(id: "late", title: "Late", until: t0.addingTimeInterval(-600)),
+                 Snooze(id: "leave", title: "Leave", until: t0.addingTimeInterval(-30), leave: true)])
+        z.add(Snooze(id: "a", title: "A", until: t0.addingTimeInterval(60)))
+        z.add(Snooze(id: "a", title: "A", until: t0.addingTimeInterval(300)))
+        expect(z.list.filter { $0.id == "a" }.count == 1, "snoozing again replaces the old snooze")
+        expect(z.due(t0).isEmpty, "a snooze 10 min late is dropped, a leave snooze is never brought back here")
+        expect(z.list.map(\.id) == ["leave", "a", "b"], "the late one is gone; the leave one stays a minute for its sound")
+        expect(z.waiting(t0).map(\.id) == ["a", "b"], "waiting lists only what is still ahead, soonest first")
+        expect(z.due(t0.addingTimeInterval(300)).map(\.id) == ["a"], "a comes back on time")
+        expect(z.list.map(\.id) == ["b"], "and leaves the list, with the old leave snooze")
+        z.stop("b")
+        expect(z.list.isEmpty, "Stop takes it off")
+    }
     let tenAM = ev("work", at(10, 26, 10), at(10, 26, 11))
     expect(fullScreenDue([tenAM], from: at(10, 26, 9, 54).addingTimeInterval(55), to: at(10, 26, 9, 55).addingTimeInterval(5), lead: 5) { _ in true }.count == 1, "full alert 5 min before")
     expect(fullScreenDue([tenAM], from: at(10, 26, 10), to: at(10, 26, 10).addingTimeInterval(10), lead: 0) { _ in true }.isEmpty, "a check landing exactly on the start shows it once, not twice")
