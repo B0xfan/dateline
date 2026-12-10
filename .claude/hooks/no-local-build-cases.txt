@@ -1,0 +1,38 @@
+2|swift build -c release
+2|swift  build
+2|rtk swift build
+2|cd x && xcodebuild build -scheme A
+2|xcodebuild -project iPhone/Dateline.xcodeproj build
+2|git pull && swift build -c release
+2|git status; xcodebuild -scheme X
+2|.build/release/Dateline --selftest
+2|.build/release/Dateline --render mac-shots
+2|scripts/local-build.sh
+2|./scripts/make-app.sh
+2|zsh scripts/release.sh
+2|taskpolicy -b nice -n 19 swift build
+0|rtk git commit -m 'swift build fix'
+0|cd x && git commit -m "fix swift build step"
+0|scripts/cloud-release.sh
+0|scripts/cloud-build.sh main
+0|xcodebuild -version
+0|swift package resolve
+0|node dateline-user-feedback.mjs --selftest
+0|python3 Scripts/app-store-health-check.py --selftest
+0|sed -n 1,20p scripts/render-widgets.sh
+0|grep -n x scripts/release.sh
+0|grep "Dateline --selftest" .github
+2|xcrun swift build
+2|xcrun xcodebuild -scheme DatelinePhone build
+2|/usr/bin/swift build
+2|/usr/bin/xcodebuild -scheme X build
+2|if swift build; then echo ok; fi
+2|( swift build )
+2|echo $(swift build)
+2|timeout 600 swift build
+2|nohup swift build
+2|caffeinate -i swift build
+2|open -a Dateline --args --render
+0|git commit -m "fix; swift build now passes"
+0|git commit -m "notes|release.sh renamed"
+0|gh pr create --body "done; swift test runs in cloud"

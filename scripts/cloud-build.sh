@@ -5,4 +5,4 @@ cd "$(dirname "$0")/.."
 BRANCH="${1:-$(git branch --show-current)}"
 gh workflow run build.yml --ref "$BRANCH"
 sleep 4   # the new run needs a moment to appear in the list
-gh run list --workflow build.yml --branch "$BRANCH" --limit 1 --json url -q '.[0].url'
+gh run list --workflow build.yml --event workflow_dispatch --branch "$BRANCH" --limit 1 --json url -q '.[0].url'

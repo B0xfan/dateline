@@ -1,12 +1,19 @@
-# Manual trigger only, on purpose: start a run with scripts/cloud-build.sh. No push or schedule triggers.
+# Runs on every push to main (John, 2026-12-10), so a broken change shows within the hour.
+# Start one by hand with scripts/cloud-build.sh [branch]. A newer push cancels an older push run, never a hand-started one
+# (phone-submit.py needs a passing run of the newest commit).
 name: build
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       quick:
         description: "Only the iPhone jobs (for fast fixing)"
         type: boolean
         default: false
+concurrency:
+  group: build-${{ github.event_name == 'push' && 'push' || github.run_id }}-${{ github.ref }}  # each hand-started run gets its own queue
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 jobs:
   # The iPhone app on the sample calendars: built for the simulator (Debug, so the checks and pictures are in), its checks, and a light and dark picture of each screen.
   ios-app:
