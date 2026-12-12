@@ -103,6 +103,11 @@ private final class ShotWindow: NSWindow {
             ok = save(NewEventBubble(app: app, store: app.store, start: cal.date(byAdding: .hour, value: 19, to: addDays(cal.startOfDay(for: today), 4))!)
                 .background(Palette.pop).frame(width: 380, height: 420).background(Palette.side), dark: dark, to: "\(dir)/bubble-\(tag).png") && ok
         }
+        if only.isEmpty || only.contains("new-event-panel") {  // a double-clicked new event's whole panel, tall so its bottom row shows
+            let app = AppState(store: Store(sample: true), today: today)
+            app.newEvent(at: cal.date(byAdding: .hour, value: 14, to: addDays(cal.startOfDay(for: today), 2))!)
+            if let it = app.selected { ok = save(DetailPanel(app: app, store: app.store, item: it).frame(width: 360, height: 1400), dark: dark, to: "\(dir)/new-event-panel-\(tag).png") && ok } else { print("new-event-panel: no new event"); ok = false }
+        }
         if only.isEmpty || only.contains("gotodate") {  // a sheet, so drawn on its own like the bubble
             let app = AppState(store: Store(sample: true), today: today)
             ok = save(GoToDate(app: app).background(Palette.win).frame(width: 410, height: 520).background(Palette.side), dark: dark, to: "\(dir)/gotodate-\(tag).png") && ok

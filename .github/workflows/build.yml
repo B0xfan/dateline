@@ -90,7 +90,7 @@ jobs:
         run: .build/release/Dateline --selftest
       # Off-screen pictures (sample data, never this runner's calendars): Go to Date plus the always-drawn ones, the menu bar menu among them.
       - name: Mac pictures
-        run: .build/release/Dateline --render mac-shots gotodate
+        run: .build/release/Dateline --render mac-shots gotodate,new-event-panel
       - uses: actions/upload-artifact@v4
         with:
           name: mac-shots
