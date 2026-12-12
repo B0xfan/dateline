@@ -531,10 +531,11 @@ struct DetailPanel: View {
                 NotesBox(item: $item, editing: $notesEditing, locked: locked, commit: commit)
                 Text(locked ? "This calendar is read only." : "Changes save when you leave a field. Command Z undoes.")
                     .font(.ui(12)).foregroundStyle(Palette.text3).padding(.top, 12)
-                if !locked {
-                    Button("Delete event") { commit(); app.panels.confirmDelete = app.selected }
-                        .buttonStyle(.plain).foregroundStyle(Palette.now).padding(.top, 12)
-                }
+                HStack {  // James 2026-12-12: with only Delete here, closing looked like it threw the new event away
+                    if !locked { Button("Delete event") { commit(); app.panels.confirmDelete = app.selected }.buttonStyle(.plain).foregroundStyle(Palette.now) }
+                    Spacer()
+                    Button("Done") { commit(); app.panels.panelOpen = false }.buttonStyle(.borderedProminent).help("Save and close")
+                }.padding(.top, 12)
             }
             .padding(16)
         }

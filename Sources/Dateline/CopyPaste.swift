@@ -103,6 +103,10 @@ struct EventMenu: View {
     var body: some View {
         Button("Copy") { app.copyEvent(it) }.keyboardShortcut(keys.shortcut(.copy))
         Button("Duplicate") { app.duplicateEvent(it) }.keyboardShortcut(keys.shortcut(.duplicate))
+        if app.store.calendar(it.calendarID)?.writable == true && !isSub(it.calendarID) {
+            Divider()
+            Button("Delete Event…") { app.panels.confirmDelete = it }  // James 2026-12-12; the same ask-first box as the Delete key
+        }
     }
 }
 

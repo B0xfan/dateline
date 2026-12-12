@@ -316,11 +316,7 @@ final class AppState: ObservableObject {
 
     func newEvent(at start: Date) {
         var p = Parsed(start: start, end: start.addingTimeInterval(3600)); p.title = "New event"
-        let added = store.add(p, calendarID: calendar(for: p, pick: nil).0?.id)
-        if case .failure(let f) = added, f.message == License.endedMessage { error = f.message }
-        guard case .success(let it) = added else { return }
-        undoStack.append { [weak self] in self?.store.delete(it) }
-        selectedID = store.items.first { $0.title == it.title && $0.start == it.start }?.id ?? it.id
+        guard add(p, calendar: calendar(for: p, pick: nil).0) != nil else { return }  // add reads the days again, so the event and its panel show at once
         panels.panelOpen = true
     }
 
