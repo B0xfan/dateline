@@ -351,10 +351,12 @@ public final class Store: ObservableObject {
     // A reload after a calendar change reads off the main thread: an iCloud sync sends a burst of changes, and reading
     // Year view's 365 days on the main thread each time froze the window. Made-up calendars (the checks) stay immediate.
     private var fetchRun = 0
+    /// Checks only: a made-up reload lands later, as a real background read does.
+    public var slowSampleReads = false
     /// Goes up when the calendars themselves changed, not when the view only moved: the Mac search reads its two years again on this.
     @Published public private(set) var revision = 0
     private func fetch() {
-        guard access != .sample else { items = between(range.0, range.1); revision += 1; refreshSoon(); return }
+        guard access != .sample || slowSampleReads else { items = between(range.0, range.1); revision += 1; refreshSoon(); return }
         fetchRun += 1
         let run = fetchRun, (a, b) = range
         Task {

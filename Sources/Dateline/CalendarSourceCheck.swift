@@ -61,6 +61,21 @@ import DatelineCore
     expect(reads == 1, "a burst of change notices reloads once (\(reads))")
     watching.cancel()
 
+    // James 2026-12-12 (panel mode): a double-clicked new event showed late, and moving it to another calendar closed its panel.
+    s.slowSampleReads = true
+    let day = addDays(source.mon, 2)
+    a.newEvent(at: day.addingTimeInterval(11.5 * 3600))
+    expect(a.selected?.title == "New event" && a.panels.panelOpen, "a new event shows with its panel open at once")
+    if var fresh = a.selected {
+        fresh.calendarID = fresh.calendarID == "family" ? "work" : "family"
+        a.save(fresh)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        expect(a.selected?.calendarID == fresh.calendarID, "moving a new event to another calendar keeps its panel open")
+        if let moved = a.selected { a.delete(moved) }
+    }
+    RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+    s.slowSampleReads = false
+
     // Tasks
     a.taskPanel.text = "Selftest task"
     a.commitTask()

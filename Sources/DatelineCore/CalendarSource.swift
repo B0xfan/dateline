@@ -487,7 +487,9 @@ public final class SampleCalendar: CalendarSource {
     }
     public func update(_ it: Item, before: Item?) -> Result<String?, Failure> {
         guard let i = events.firstIndex(where: { $0.id == it.id }) else { return .failure(Failure("That event is gone.")) }
-        events[i] = calendarPart(it)
+        var it = calendarPart(it)
+        if events[i].calendarID != it.calendarID { it.id = UUID().uuidString }  // a move to another calendar gets a new identifier, as on the Mac
+        events[i] = it
         return .success(it.id)
     }
     // shortcut: made-up events keep their repeat but still show once; the pictures and self-tests need no more.
