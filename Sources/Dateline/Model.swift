@@ -328,6 +328,10 @@ final class AppState: ObservableObject {
         if let f = store.update(new) { error = f.message; return }
         undoStack.append { [weak self] in self?.store.update(old) }
         if new.place != old.place { locate(new) }
+        if new.calendarID != old.calendarID, selectedID == new.id {  // a move can give it a new identifier: read now so its open panel follows it
+            reload()
+            selectedID = store.items.first { $0.calendarID == new.calendarID && $0.title == new.title && $0.start == new.start }?.id ?? new.id
+        }
     }
 
     // The emoji to every event with the same name (approved picture); Edit > Undo puts back each one's own emoji.
