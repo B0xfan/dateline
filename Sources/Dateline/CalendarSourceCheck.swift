@@ -63,9 +63,13 @@ import DatelineCore
 
     // James 2026-12-12 (panel mode): a double-clicked new event showed late, and moving it to another calendar closed its panel.
     s.slowSampleReads = true
-    let day = addDays(source.mon, 2)
+    a.mode = .week
+    let shownFrom = a.anchor, rev = s.revision
+    let day = a.visibleDays.last!  // a shown day that isn't the first
     a.newEvent(at: day.addingTimeInterval(11.5 * 3600))
     expect(a.selected?.title == "New event" && a.panels.panelOpen, "a new event shows with its panel open at once")
+    expect(a.anchor == shownFrom, "a double-click on a shown day leaves the week where it was")
+    expect(s.revision > rev, "a new event counts as a calendar change at once (menu bar, search, coming up)")
     if var fresh = a.selected {
         fresh.calendarID = fresh.calendarID == "family" ? "work" : "family"
         a.save(fresh)

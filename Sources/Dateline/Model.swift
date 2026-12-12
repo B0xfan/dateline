@@ -166,9 +166,10 @@ final class AppState: ObservableObject {
         return a == b ? "Week \(a)" : "Weeks \(a) to \(b)"
     }
 
-    func reload() {
+    // `changed`: after Dateline itself saved a change, so the menu bar, search and coming up follow too.
+    func reload(changed: Bool = false) {
         let d = visibleDays
-        store.show(from: addDays(d.first!, -1), to: addDays(d.last!, 2))
+        store.show(from: addDays(d.first!, -1), to: addDays(d.last!, 2), changed: changed)
     }
 
     var shownItems: [Item] { store.items.filter { !store.hidden.contains($0.calendarID) } }
@@ -265,9 +266,9 @@ final class AppState: ObservableObject {
         case .success(let it):
             undoStack.append { [weak self] in self?.store.delete(it, series: true) }
             if p.repeats == nil { locate(it) }  // a spot saved on a new series would split off its first one
-            anchor = cal.startOfDay(for: it.start)
-            reload()
-            selectedID = store.items.first { $0.title == it.title && $0.start == it.start }?.id ?? it.id
+            if !visibleDays.contains(where: { cal.isDate($0, inSameDayAs: it.start) }) { anchor = cal.startOfDay(for: it.start) }  // a double-click on a shown day never moves the view
+            reload(changed: true)
+            selectedID = store.items.first { $0.id == it.id }?.id ?? store.items.first { $0.title == it.title && $0.start == it.start }?.id ?? it.id
             return it
         }
     }
@@ -329,8 +330,8 @@ final class AppState: ObservableObject {
         undoStack.append { [weak self] in self?.store.update(old) }
         if new.place != old.place { locate(new) }
         if new.calendarID != old.calendarID, selectedID == new.id {  // a move can give it a new identifier: read now so its open panel follows it
-            reload()
-            selectedID = store.items.first { $0.calendarID == new.calendarID && $0.title == new.title && $0.start == new.start }?.id ?? new.id
+            reload(changed: true)
+            selectedID = store.items.first { $0.id == new.id }?.id ?? store.items.first { $0.calendarID == new.calendarID && $0.title == new.title && $0.start == new.start }?.id ?? new.id
         }
     }
 

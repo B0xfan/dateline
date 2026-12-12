@@ -324,9 +324,10 @@ public final class Store: ObservableObject {
     public func refetch() { fetch() }
 
     // Loads the events between two dates (the visible view plus a margin).
-    public func show(from: Date, to: Date) {
+    public func show(from: Date, to: Date, changed: Bool = false) {
         range = (from, to); fetchRun += 1  // a reload still reading the old range must not replace these
         items = between(from, to)  // "coming up" stays: it doesn't depend on where the view is
+        if changed { revision += 1; refreshSoon() }  // stands in for the background read this one replaced
     }
 
     // Coming back to Dateline: the days shown read again on the main thread, as Today does, and counted as a calendar change
