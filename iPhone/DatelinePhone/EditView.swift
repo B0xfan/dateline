@@ -312,7 +312,11 @@ struct EditSheet: View {
         if n != was {
             if let f = app.change(n, from: was, "Edited") {
                 if store.trialOver { app.unlockNext = true } else { problem = f.message; return }
-            } else if app.opened[n.id] != nil { app.opened[n.id] = n }  // opened from outside the days in view: show the saved copy
+            } else if app.opened[n.id] != nil {  // opened from outside the days in view: show the saved copy, under the identifier a calendar move gave it
+                var saved = n; saved.id = store.resolve(n.id)
+                app.opened[n.id] = nil; app.opened[saved.id] = saved
+                app.path = app.path.map { $0 == n.id ? saved.id : $0 }
+            }
         }
         dismiss()
     }
