@@ -253,7 +253,10 @@ final class PhoneState: ObservableObject {
     func goToday() { anchor = cal.startOfDay(for: today) }
 
     func open(_ it: Item) { opened[it.id] = it; path.append(it.id) }
-    func item(_ id: String) -> Item? { store.items.first { $0.id == id } ?? opened[id] }
+    func item(_ id: String) -> Item? {
+        let now = store.resolve(id)  // a calendar move or an undone delete gives the event a new identifier
+        return store.items.first { $0.id == now } ?? (now == id ? opened[id] : nil)  // a copy opened before the move would put it back
+    }
 
     /// After a sheet closes: the unlock screen, when the ended trial refused what the sheet tried.
     func sheetClosed() { addStart = nil; if unlockNext { unlockNext = false; showUnlock = true }; if emailNext { emailNext = false; pickingEmail = true } }

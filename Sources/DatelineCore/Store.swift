@@ -467,7 +467,7 @@ public final class Store: ObservableObject {
         if let b = before, b.alerts == it.alerts, b.start != it.start { it.alerts = it.alerts.map { $0.addingTimeInterval(it.start.timeIntervalSince(b.start)) } }
         if trialOver { fetch(); return Failure(License.endedMessage) }  // the fetch puts a dragged event back
         // Only Dateline's extras changed (also on read-only calendars and invites): nothing goes to the calendar.
-        if let old = before, sameInCalendar(old, it) { setExtras(it); fetch(); return nil }
+        if let old = before, old.id == it.id, sameInCalendar(old, it) { setExtras(it); fetch(); return nil }
         if isSub(it.calendarID) { return Failure("Events in a subscribed calendar can't be changed.") }
         if isBlocks(it.calendarID) || before.map({ isBlocks($0.calendarID) }) == true {
             // A block off screen has no `before`; its calendar says it is one.
@@ -486,7 +486,8 @@ public final class Store: ObservableObject {
             // Moving to another calendar can give the event a new identifier: the extras move with it.
             // The move can give it a new uid too: left unknown here, so the extras sync once the scan has matched it.
             if let nid, nid != oldKey {
-                replaced[it.id] = nid + (it.id.firstIndex(of: "|").map { String(it.id[$0...]) } ?? "")  // undo and the open panel follow it; a repeat keeps its occurrence
+                let now = nid + (it.id.firstIndex(of: "|").map { String(it.id[$0...]) } ?? "")  // a repeat keeps its occurrence
+                if now != it.id { replaced[now] = nil; replaced[it.id] = now }  // undo and the open panel follow it; an identifier the calendar gives back never loops
                 extras[oldKey] = nil; var moved = it; moved.id = nid; moved.uid = ""; setExtras(moved)
             } else { setExtras(it) }
             fetch()
@@ -535,7 +536,7 @@ public final class Store: ObservableObject {
     // Undo of a delete: puts the event back as a new copy (the Mac gives it a new identifier).
     public func restore(_ it: Item) -> Item? {
         guard let back = duplicate(it) else { return nil }
-        replaced[it.id] = back.id
+        replaced[back.id] = nil; replaced[it.id] = back.id
         return back
     }
 

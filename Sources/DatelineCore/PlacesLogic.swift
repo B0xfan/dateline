@@ -138,7 +138,8 @@ extension Store {
     // and never on the sample calendars. An event outside the days read can't be opened in that moment, so it is changed as it was added.
     public func findSpot(_ it: Item) async -> Failure? {
         guard access != .sample, it.geo == nil, !it.place.trimmingCharacters(in: .whitespaces).isEmpty, let g = await PlaceSearch.find(it.place) else { return nil }
-        let shown = items.first { $0.id == it.id }
+        let id = resolve(it.id), shown = items.first { $0.id == id }
+        guard shown != nil || id == it.id else { return nil }  // moved or put back meanwhile and not read yet: this older copy would undo that
         var now = shown ?? it
         guard now.place == it.place, now.geo == nil else { return nil }
         now.geo = g

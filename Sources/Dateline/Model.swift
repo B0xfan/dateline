@@ -329,7 +329,7 @@ final class AppState: ObservableObject {
         if let f = store.update(new) { error = f.message; return }
         undoStack.append { [weak self] in self?.store.update(old) }  // the store follows the new identifier a calendar move gives it
         follow()
-        if new.place != old.place { new.id = store.resolve(new.id); locate(new) }
+        if new.place != old.place { locate(new) }
     }
 
     // A calendar move (or its undo) can give the open event a new identifier: the days read now and its panel follows it.
