@@ -71,14 +71,19 @@ import DatelineCore
     expect(a.anchor == shownFrom, "a double-click on a shown day leaves the week where it was")
     expect(s.revision > rev, "a new event counts as a calendar change at once (menu bar, search, coming up)")
     if var fresh = a.selected {
-        fresh.calendarID = fresh.calendarID == "family" ? "work" : "family"
+        let home = fresh.calendarID, away = home == "family" ? "work" : "family", third = ["personal", "work", "family"].first(where: { $0 != home && $0 != away })!
+        func news(in c: String) -> Int { s.items.filter { $0.title == "New event" && $0.calendarID == c }.count }
+        fresh.calendarID = away
         a.save(fresh)
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))
-        expect(a.selected?.calendarID == fresh.calendarID, "moving a new event to another calendar keeps its panel open")
-        let home = fresh.calendarID == "family" ? "work" : "family"
+        expect(a.selected?.calendarID == away, "moving a new event to another calendar keeps its panel open")
         a.undo()
-        expect(a.error == nil && s.items.contains { $0.title == "New event" && $0.calendarID == home } && !s.items.contains { $0.title == "New event" && $0.calendarID == fresh.calendarID }, "undo moves it back to its first calendar")
+        expect(a.error == nil && news(in: home) == 1 && news(in: away) == 0, "undo moves it back to its first calendar")
         expect(a.selected?.calendarID == home, "the panel follows it back")
+        // Each move gives it a new identifier: the older undo step still finds it.
+        for c in [away, third] { if var it = a.selected { it.calendarID = c; a.save(it) } }
+        a.undo(); a.undo()
+        expect(a.error == nil && news(in: home) == 1 && news(in: away) + news(in: third) == 0 && a.selected?.calendarID == home, "moved twice, two undos put it back in its first calendar")
         a.error = nil
         if let moved = s.items.first(where: { $0.title == "New event" }) { a.delete(moved) }
     }
