@@ -75,7 +75,12 @@ import DatelineCore
         a.save(fresh)
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))
         expect(a.selected?.calendarID == fresh.calendarID, "moving a new event to another calendar keeps its panel open")
-        if let moved = a.selected { a.delete(moved) }
+        let home = fresh.calendarID == "family" ? "work" : "family"
+        a.undo()
+        expect(a.error == nil && s.items.contains { $0.title == "New event" && $0.calendarID == home } && !s.items.contains { $0.title == "New event" && $0.calendarID == fresh.calendarID }, "undo moves it back to its first calendar")
+        expect(a.selected?.calendarID == home, "the panel follows it back")
+        a.error = nil
+        if let moved = s.items.first(where: { $0.title == "New event" }) { a.delete(moved) }
     }
     RunLoop.main.run(until: Date().addingTimeInterval(0.3))
     s.slowSampleReads = false
