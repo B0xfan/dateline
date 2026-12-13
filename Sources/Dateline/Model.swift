@@ -327,24 +327,16 @@ final class AppState: ObservableObject {
         if new.geo == nil, new.place == old.place { new.geo = old.geo }  // the panel's copy predates the lookup below; same place keeps its spot
         guard old != new else { return }
         if let f = store.update(new) { error = f.message; return }
-        let moved = new.calendarID != old.calendarID
-        if moved { new.id = follow(new) }  // a move can give it a new identifier: the panel, the place lookup and undo all use the new one
-        undoStack.append { [weak self] in
-            guard let self else { return nil }
-            var back = old; back.id = new.id
-            if let f = self.store.update(back) { return f }
-            if moved { _ = self.follow(back) }
-            return nil
-        }
-        if new.place != old.place { locate(new) }
+        undoStack.append { [weak self] in self?.store.update(old) }  // the store follows the new identifier a calendar move gives it
+        follow()
+        if new.place != old.place { new.id = store.resolve(new.id); locate(new) }
     }
 
-    // After a calendar move: reads the days now and returns the event's current identifier; an open panel follows it.
-    private func follow(_ it: Item) -> String {
+    // A calendar move (or its undo) can give the open event a new identifier: the days read now and its panel follows it.
+    private func follow() {
+        guard let id = selectedID, store.resolve(id) != id else { return }
         reload(changed: true)
-        let now = store.items.first { $0.id == it.id }?.id ?? store.items.first { $0.calendarID == it.calendarID && $0.title == it.title && $0.start == it.start }?.id ?? it.id
-        if selectedID == it.id { selectedID = now }
-        return now
+        selectedID = store.resolve(id)
     }
 
     // The emoji to every event with the same name (approved picture); Edit > Undo puts back each one's own emoji.
@@ -430,7 +422,7 @@ final class AppState: ObservableObject {
     func undo() {
         guard let u = undoStack.popLast() else { NSSound.beep(); return }
         panels.toast = nil
-        if let f = u() { error = f.message }
+        if let f = u() { error = f.message } else { follow() }
     }
 
     // Option Up / Down: 15 minutes earlier or later.

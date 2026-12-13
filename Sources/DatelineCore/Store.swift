@@ -425,9 +425,9 @@ public final class Store: ObservableObject {
         return list.sorted { $0.start > $1.start }.filter { seen.insert($0.title.lowercased()).inserted }
     }
 
-    // An event deleted and then put back by undo gets a new identifier; older undo steps still hold the old one.
+    // An event deleted and put back by undo, or moved to another calendar, gets a new identifier; older undo steps and the open panel still hold the old one.
     private var replaced: [String: String] = [:]
-    private func resolve(_ id: String) -> String {
+    public func resolve(_ id: String) -> String {
         var id = id
         while let n = replaced[id] { id = n }
         return id
@@ -461,8 +461,8 @@ public final class Store: ObservableObject {
     // Saves changes to an event (move, stretch, edits in the details panel). Repeating events change this occurrence only.
     @discardableResult
     public func update(_ it: Item) -> Failure? {
-        var it = it
-        let before = items.first { $0.id == it.id }
+        var it = current(it)  // an older undo step can hold an identifier a calendar move or a put-back replaced
+        let before = items.first { resolve($0.id) == it.id }  // the days shown may not have read the new identifier yet
         // A moved event keeps its alerts the same time before the start, as the calendars do.
         if let b = before, b.alerts == it.alerts, b.start != it.start { it.alerts = it.alerts.map { $0.addingTimeInterval(it.start.timeIntervalSince(b.start)) } }
         if trialOver { fetch(); return Failure(License.endedMessage) }  // the fetch puts a dragged event back
@@ -485,7 +485,10 @@ public final class Store: ObservableObject {
         case .success(let nid):
             // Moving to another calendar can give the event a new identifier: the extras move with it.
             // The move can give it a new uid too: left unknown here, so the extras sync once the scan has matched it.
-            if let nid, nid != oldKey { extras[oldKey] = nil; var moved = it; moved.id = nid; moved.uid = ""; setExtras(moved) } else { setExtras(it) }
+            if let nid, nid != oldKey {
+                replaced[it.id] = nid + (it.id.firstIndex(of: "|").map { String(it.id[$0...]) } ?? "")  // undo and the open panel follow it; a repeat keeps its occurrence
+                extras[oldKey] = nil; var moved = it; moved.id = nid; moved.uid = ""; setExtras(moved)
+            } else { setExtras(it) }
             fetch()
             return nil
         }
