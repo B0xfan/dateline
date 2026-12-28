@@ -2,7 +2,7 @@
 
 A calendar app for Mac and iPhone, with an Apple Watch app included. I went through 107 features across nine calendar apps and built the 72 best into Dateline. It works with the calendars and Apple Reminders you already have (iCloud, Google, Exchange and anything else in Apple Calendar), so there are no new accounts to set up. Your data stays on your devices.
 
-**[Download the free 7 day trial](https://github.com/B0xfan/dateline/releases/latest/download/Dateline.dmg)** · **[Buy Dateline for $29.99](https://payhip.com/b/P4iIX)** · [iPhone app on the App Store](https://apps.apple.com/app/dateline-calendar/id6831255878) · [dateline.app](https://dateline.app) · [Watch the 36 second ad](https://youtu.be/saH30AyIN84)
+**[Download the free 7 day trial](https://github.com/B0xfan/dateline/releases/latest/download/Dateline.dmg)** · **[Buy Dateline for $29.99](https://dateline.app/buy)** · [iPhone app on the App Store](https://apps.apple.com/app/dateline-calendar/id6831255878) · [dateline.app](https://dateline.app) · [Watch the 36 second ad](https://youtu.be/saH30AyIN84)
 
 One payment covers your Mac and your iPhone, with no subscription. All updates are free.
 
@@ -82,7 +82,7 @@ You need a Mac with macOS 14 (Sonoma) or newer. The iPhone app needs iOS 17 or n
 
 ### Free trial and buying
 
-Every copy starts with a 7 day free trial. After that your calendar is still there to look at, and adding or changing events needs a key. [Buy Dateline on Payhip](https://payhip.com/b/P4iIX) for $29.99 once; your key comes in the email from Payhip. Paste it into Settings > General, under "Already bought it?". The same key works on a new Mac, and your iPhone unlocks by itself through iCloud on the same Apple Account. You can also buy inside the iPhone app, and your Mac unlocks the same way.
+Every copy starts with a 7 day free trial. After that your calendar is still there to look at, and adding or changing events needs a key. [Buy Dateline](https://dateline.app/buy) for $29.99 once; your key shows on the page right after you pay, and if you lose it, email keys@dateline.app from the address you paid with to get it back. Paste it into Settings > General, under "Already bought it?". The same key works on a new Mac, and your iPhone unlocks by itself through iCloud on the same Apple Account. You can also buy inside the iPhone app, and your Mac unlocks the same way.
 
 ### Updates
 

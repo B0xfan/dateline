@@ -14,9 +14,9 @@ import StoreKit
     public nonisolated static let revoked: Set<Int> = []  // refunded keys, by number
     public nonisolated static let revokedPurchases: Set<String> = []  // App Store unlocks shut off by hand (a shared record), by originalTransactionId
     public nonisolated static let trialDays = 7
-    public static let buyURL = URL(string: "https://payhip.com/b/P4iIX")!
+    public static let buyURL = URL(string: "https://dateline.app/buy")!  // redirects to the Stripe checkout; the key shows on the page after paying
     public static let price = "$29.99"
-    public static let endedMessage = "Your free trial has ended. Your calendar is still here to look at. Buy Dateline, or enter the key you got by email, to add and change events again."
+    public static let endedMessage = "Your free trial has ended. Your calendar is still here to look at. Buy Dateline, or enter your key, to add and change events again."
 
     public enum Status: Equatable { case trial(daysLeft: Int), ended, bought(serial: Int) }
 
@@ -288,7 +288,7 @@ public func licenseSelftest(_ expect: (Bool, String) -> Void) {
         return "DLK-\(p).\(s)"
     }
     let good = make(586300)
-    expect(good.count == 98, "keys: 98 characters, under Payhip's 100")
+    expect(good.count == 98, "keys: 98 characters")
     expect(keySerial(good, publicKeys: [pub], revoked: []) == 586300, "keys: a good key gives its number")
     expect(keySerial(" " + good.prefix(50) + "\n" + good.dropFirst(50), publicKeys: [pub], revoked: []) == 586300, "keys: spaces and line breaks from an email are ignored")
     expect(keySerial(good, publicKeys: [pub], revoked: [586300]) == nil, "keys: a refunded key is refused")

@@ -157,7 +157,7 @@ if [ -z "$PUBLISH" ]; then echo "Dry run: nothing published. Files are in $OUT/.
 # Atomic: draft first, attach the files, publish last. Any failure deletes the draft, so releases/latest never points at a release without an appcast.
 DRAFTED=""; trap 'rm -rf "$V"; [ -z "$DRAFTED" ] || gh release delete "$TAG" --repo "$REPO" --yes --cleanup-tag >/dev/null 2>&1 || true' EXIT
 DRAFTED=1
-cp "$ZIP" "$OUT/Dateline.zip"   # same file under a name that never changes: releases/latest/download/Dateline.zip is the link the website gives buyers; Payhip links Dateline.dmg
+cp "$ZIP" "$OUT/Dateline.zip"   # same file under a name that never changes: releases/latest/download/Dateline.zip is the link the website gives buyers
 gh release create "$TAG" "$ZIP" "$OUT/Dateline.zip" "$DMG" "$OUT/appcast.xml" --repo "$REPO" --draft --target "$(git rev-parse HEAD)" --title "Dateline $VER" --notes "$NOTES"
 if [ -n "$BETA" ]; then
   # Test version: a prerelease (buyers' download links and releases/latest stay on the stable one), and its item joins the stable
